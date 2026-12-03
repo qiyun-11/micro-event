@@ -1,5 +1,8 @@
 Minimal Event Bus
 
+I posted this shit on github.
+这句话并不是空穴来风，而是刚刚在油管看了face-hh老哥的直播，再加上他刚刚回了我极其抽象的issue有感而发
+
 ## 这是什么项目？
 - 面向资源受限 MCU 的极简裸机事件驱动框架，旨在以极低的 RAM、Flash 和运行时开销，为传统 Super Loop 提供异步事件处理能力。
 
