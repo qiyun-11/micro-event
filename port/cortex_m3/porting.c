@@ -16,7 +16,12 @@ void SysTick_Handler(void)
 }
 
 void Port_1ms_wakeup_config(void){
-    
+    SystemCoreClockUpdate();
+
+    if (Port_1ms_wakeup_enable() != 0U) {
+        /* 配置失败，进入板级错误处理。 */
+        for (;;) {}
+    }
 }
 
 uint64_t Get_systick_ms(void)
