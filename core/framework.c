@@ -9,12 +9,7 @@ void Framework_init(void){
 }
 void Framework_loop(void){
     #ifdef SYS_1MS_WAKEUP
-    SystemCoreClockUpdate();
-
-    if (Port_1ms_wakeup_enable() != 0U) {
-        /* 配置失败，进入板级错误处理。 */
-        for (;;) {}
-    }
+    Port_1ms_wakeup_config();
     #endif
     while(1){
         event_t evt = Queue_pop();

@@ -7,7 +7,7 @@ uint8_t subscriber_pool_idx=0;
 subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
 
 void subseriber_pool_init(void){
-    memset(subscriber_pool,0xFF,sizeof(subscriber_pool));
+    subscriber_pool_idx=0;
 }
 
 subscriber_t subscriber_make(eventType_t subscribe_evt,

@@ -10,7 +10,11 @@ static ring_buffer_t evt_buf;
 
 void Queue_init(void){
     ringbuf_init(&evt_buf);
-    memset(IDLE_queue,0,sizeof(IDLE_queue));
+    IDLE_queue_idx=0;
+    IDLE_queue_read_idx=0;
+    for (size_t i = 0; i < MAX_IDLE_EVENTS; ++i) {
+        IDLE_queue[i] = NULL;
+    }
 }
 
 event_t Queue_push(event_t evt){

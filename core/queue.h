@@ -1,8 +1,8 @@
 /**
  * @brief 两个队列实现，管理。包括全局事件队列和IDLE队列，剩下的订阅者队列在subscriber中单独实现
  */
-#ifndef QUEUE_H
-#define QUEUE_H
+#ifndef FRAMEWORK_QUEUE_H
+#define FRAMEWORK_QUEUE_H
 #include "event.h"
 typedef void (*IDLE_fn)(void);//空闲队列回调函数指针
 void Queue_init(void);

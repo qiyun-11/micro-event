@@ -15,6 +15,10 @@ void SysTick_Handler(void)
     ++systick_counter_ms;
 }
 
+void Port_1ms_wakeup_config(void){
+    
+}
+
 uint64_t Get_systick_ms(void)
 {
     uint32_t saved = Port_enter_critical();
