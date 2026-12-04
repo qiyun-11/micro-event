@@ -47,6 +47,10 @@ When the event queue is empty, the main loop runs callbacks from `IDLE_POOL` in 
 
 Just for fun.
 
+
+#########################################################################################################################################
+
+
 Minimal Event Bus
 
 I posted this shit on github.
