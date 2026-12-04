@@ -1,4 +1,53 @@
 Minimal Event Bus
+**中文翻译在下面**
+
+I posted this shit on github.  
+That line came to me after watching face-hh’s YouTube livestream and getting a reply from him on the absolutely unhinged issue I’d opened.
+
+## Get the shit running
+
+**Run the example on Windows.** Add CMake, MinGW GCC, and `mingw32-make` to your `PATH`. Open PowerShell in the project root and run:
+
+```powershell
+.\build_test.bat
+.\build\test_v0.1.exe
+```
+
+The [example](test_v0.1/test.c) prints temperature, humidity, and light readings, then prints `IDLE` once a second. Press `Ctrl+C` to exit.
+
+**Integrate it into a bare-metal project.** Add the `.c` files from `core/`, `include/`, and the port directory for your target platform. Add the project root and those directories to your include path. Include `framework.h`, call `Framework_init()` once at startup, register callbacks with `Subscriber_publish()`, then enter `Framework_loop()`. Application code and maskable interrupt handlers can publish events with `Event_publish()`.
+
+## What is this?
+
+A minimal bare-metal event framework for resource-constrained MCUs. It adds asynchronous event handling to a traditional super loop with minimal RAM, flash, and runtime overhead.
+
+## How it works
+
+- **Event Queue** holds events waiting to be processed.
+- **Subscriber Table** holds registered subscribers separately from the event queue.
+- **`IDLE_POOL`** holds registered idle callbacks separately from the event system.
+
+The framework uses a global ring buffer as its event queue. The dispatcher takes events from the queue, finds matching subscribers in the subscriber table, and runs their callbacks.
+
+When the event queue is empty, the main loop runs callbacks from `IDLE_POOL` in order. These callbacks can handle lightweight background work or put the CPU to sleep.
+
+## Design principles
+
+- **No dynamic allocation.** All framework resources are statically allocated.
+- **No preemption.** All handlers share the main loop’s call stack.
+- **No mandatory hardware resources.** The framework requires no dedicated hardware timer or other peripheral.
+- **No software timers.** Timing is handled by the application.
+- **Interrupt-driven wakeup.** Hardware interrupts wake the CPU from sleep. SysTick can serve as an optional periodic wakeup source.
+- **Minimalism.** Keep the architecture simple and add complexity only when there’s a demonstrated performance need.
+
+**Design philosophy**
+
+- Never break userspace.
+- Keep it minimal.
+
+Just for fun.
+
+Minimal Event Bus
 
 I posted this shit on github.
 这句话并不是空穴来风，而是刚刚在油管看了face-hh老哥的直播，再加上他刚刚回了我极其抽象的issue有感而发
