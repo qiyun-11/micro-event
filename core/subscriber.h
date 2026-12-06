@@ -7,7 +7,6 @@ typedef struct subscriber{
     eventType_t subscribe_evt;
     Subscriber_Handler_fn handler;
     void* priv;           /* 注册时传入的上下文 */
-    void* last_payload;   /* 最近一次匹配事件的载荷指针 */
 }subscriber_t;
 
 void subseriber_pool_init(void);

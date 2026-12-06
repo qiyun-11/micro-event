@@ -69,6 +69,24 @@ I posted this shit on github.
 
 **接入裸机工程。** 将 `core/`、`include/` 和目标平台 Port 目录下的 `.c` 文件加入工程，并将项目根目录及这几个目录加入头文件搜索路径。包含 `framework.h` 后，在启动时调用一次 `Framework_init()`，用 `Subscriber_publish()` 注册回调，再进入 `Framework_loop()`。应用或可屏蔽中断可用 `Event_pub
 
+I posted this shit on github.
+这句话并不是空穴来风，而是刚刚在油管看了face-hh老哥的直播，再加上他刚刚回了我极其抽象的issue有感而发
+
+## Get the shit running
+
+**在 Windows 上运行示例。** 将 CMake、MinGW GCC 和 `mingw32-make` 加入 `PATH`，然后在项目根目录用 PowerShell 运行：
+
+```powershell
+.\build_test.bat
+.\build\test_v0.1.exe
+```
+
+[示例](test/test.c) 会打印温度、湿度和光照读数，随后每秒打印一次 `IDLE`。按 `Ctrl+C` 退出。
+
+**运行回归测试。** 构建后，在项目根目录运行 `.\build\test_v0.2.0.exe`，程序会运行全套测试并汇总结果。只跑队列满用例时，运行 `.\build\test_v0.2.0.exe queue_full`。也可以在 `build` 目录运行 `ctest --output-on-failure`。测试源码见 [test_v0.2.0.c](test/test_v0.2.0.c)。
+
+**接入裸机工程。** 将 `core/`、`include/` 和目标平台 Port 目录下的 `.c` 文件加入工程，并将项目根目录及这几个目录加入头文件搜索路径。包含 `framework.h` 后，在启动时调用一次 `Framework_init()`，用 `Subscriber_publish()` 注册回调，再进入 `Framework_loop()`。如果应用自己管理主循环，可以每轮调用一次 `Framework_Step()` 处理一个事件或检查一个 Idle 槽。应用或可屏蔽中断可用 `Event_publish()` 发布事件。
+
 ## 这是什么项目？
 - 面向资源受限 MCU 的极简裸机事件驱动框架，旨在以极低的 RAM、Flash 和运行时开销，为传统 Super Loop 提供异步事件处理能力。
 
@@ -82,6 +100,10 @@ IDLE_POOL：存放长期注册的空闲回调，独立于事件系统。
 - Dispatcher 从队列中取出 Event，通过 Subscriber Table 查找对应的订阅者，并执行其回调函数。
 
 - 框架维护独立于事件队列的 IDLE_POOL，用于注册常驻的空闲回调。当事件队列为空时，依次执行这些回调，以支持轻量级后台处理和低功耗休眠
+
+## API 稳定性
+
+在 v1.0.0 发布前，项目不承诺外部 API 的稳定性，升级时可能需要调整调用代码。内核 API 属于内部实现，任何版本都不承诺其稳定性。
 
 ## 设计原则
 - No Dynamic Allocation：不使用动态内存分配，所有框架资源静态分配。
@@ -97,7 +119,7 @@ IDLE_POOL：存放长期注册的空闲回调，独立于事件系统。
 - Minimalism：优先保持架构简单，不为未经验证的性能需求引入额外复杂度
 
 - Design Philosophy
-- Never break userspace.
+- Aim to preserve public API compatibility from v1.0.0 onward.
 - Keep it minimal.
 
 - Just for fun.

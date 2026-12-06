@@ -38,7 +38,6 @@ event_t Subscriber_add(subscriber_t* subscriber){
     }
     subscriber_t *slot = &subscriber_pool[subscriber_pool_idx++];
     *slot = *subscriber;
-    slot->last_payload = NULL;
     err.priv = slot;
     return err;
 }
