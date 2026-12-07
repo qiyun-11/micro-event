@@ -1,13 +1,11 @@
 #include "dispatcher.h"
-#include "config.h"
 #include <stdint.h>
 #include <stddef.h>
-extern subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
-extern uint8_t subscriber_pool_idx;
 event_t dispatcher(event_t evt){
+    uint8_t count = Subscriber_get_count();
     event_t err = {0};
-    for(uint8_t i=0;i<subscriber_pool_idx ;i++){
-        const subscriber_t *sub = &subscriber_pool[i];
+    for(uint8_t i=0;i<count ;++i){
+        const subscriber_t *sub = Subscriber_get_from_start(i);
         if(evt.event_type == sub->subscribe_evt){
             if(sub->handler != NULL) {
                 sub->handler(&evt, sub->priv);

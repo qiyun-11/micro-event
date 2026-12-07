@@ -1,5 +1,8 @@
 #include "framework.h"
 #include "config.h"
+#include <stddef.h>
+#include "dispatcher.h"
+#include "queue.h"
 #ifdef SYS_1MS_WAKEUP
 #include "porting.h"
 #endif
@@ -23,4 +26,15 @@ void Framework_Step(void){
         IDLE_fn cb = Queue_idle_get();
         if(cb!=NULL) cb();
     }
+}
+event_t Event_publish(eventType_t type,void* priv){
+    event_t evt = event_make(type,priv);
+    return(Queue_push(evt));
+}
+event_t Subscriber_publish(eventType_t subscribe_evt,
+                            Subscriber_Handler_fn handler,
+                            void* context)
+{
+    subscriber_t sub = subscriber_make(subscribe_evt,handler,context);
+    return Subscriber_add(&sub);
 }

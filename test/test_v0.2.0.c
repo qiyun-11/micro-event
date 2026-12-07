@@ -16,7 +16,9 @@
 extern char **environ;
 #endif
 
+#include "config.h"
 #include "framework.h"
+#include "queue.h"
 
 #define CHECK(condition)                                                          \
     do {                                                                          \

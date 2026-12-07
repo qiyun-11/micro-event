@@ -1,6 +1,7 @@
 #ifndef FRAMEWORK_SUBSCRIBER_H
 #define FRAMEWORK_SUBSCRIBER_H
 #include "event.h"
+#include <stdint.h>
 
 typedef void (*Subscriber_Handler_fn)(const event_t *evt, void *context);
 typedef struct subscriber{
@@ -13,6 +14,8 @@ void subseriber_pool_init(void);
 subscriber_t subscriber_make(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
                             void* context);
-event_t Subscriber_add(subscriber_t* subscriber);
+event_t Subscriber_add(subscriber_t* subscriber);        
+uint8_t Subscriber_get_count(void);
+const subscriber_t *Subscriber_get_from_start(uint8_t index);
 
 #endif

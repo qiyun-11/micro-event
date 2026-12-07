@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "framework.h"
+#include "queue.h"
 
 /* 这三个业务事件编号仅用于本测试。 */
 static const eventType_t temperature_event = (eventType_t)64;

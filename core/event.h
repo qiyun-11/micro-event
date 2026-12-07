@@ -32,4 +32,3 @@ static inline event_t event_make(eventType_t tyoe,void* priv){
     return evt;
 }
 #endif
-

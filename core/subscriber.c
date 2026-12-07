@@ -2,9 +2,8 @@
 #include "config.h"
 #include <stddef.h>
 #include <stdint.h>
-#include "string.h"
-uint8_t subscriber_pool_idx=0;
-subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
+static uint8_t subscriber_pool_idx=0;
+static subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
 
 void subseriber_pool_init(void){
     subscriber_pool_idx=0;
@@ -40,4 +39,14 @@ event_t Subscriber_add(subscriber_t* subscriber){
     *slot = *subscriber;
     err.priv = slot;
     return err;
+}
+
+uint8_t Subscriber_get_count(void){
+    return subscriber_pool_idx;
+}
+const subscriber_t *Subscriber_get_from_start(uint8_t index){
+    if(index >= subscriber_pool_idx){
+        return NULL;
+    }
+    return &subscriber_pool[index];
 }

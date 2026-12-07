@@ -49,7 +49,10 @@ event_t Queue_idle_add(IDLE_fn fn){
 }
 
 IDLE_fn Queue_idle_get(void){
+    if (IDLE_queue_idx == 0) {
+        return NULL;
+    }
     IDLE_fn cb = IDLE_queue[IDLE_queue_read_idx++];
-    IDLE_queue_read_idx %= MAX_IDLE_EVENTS;
+    IDLE_queue_read_idx %= IDLE_queue_idx;
     return cb;
 }
