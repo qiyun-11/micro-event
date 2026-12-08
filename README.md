@@ -78,7 +78,7 @@ I posted this shit on github.
 
 ```powershell
 .\build_test.bat
-.\build\test_v0.1.exe
+.\build\test_v0.2.2.exe
 ```
 
 [示例](test/test.c) 会打印温度、湿度和光照读数，随后每秒打印一次 `IDLE`。按 `Ctrl+C` 退出。
