@@ -69,20 +69,6 @@ I posted this shit on github.
 
 **接入裸机工程。** 将 `core/`、`include/` 和目标平台 Port 目录下的 `.c` 文件加入工程，并将项目根目录及这几个目录加入头文件搜索路径。包含 `framework.h` 后，在启动时调用一次 `Framework_init()`，用 `Subscriber_publish()` 注册回调，再进入 `Framework_loop()`。应用或可屏蔽中断可用 `Event_pub
 
-I posted this shit on github.
-这句话并不是空穴来风，而是刚刚在油管看了face-hh老哥的直播，再加上他刚刚回了我极其抽象的issue有感而发
-
-## Get the shit running
-
-**在 Windows 上运行示例。** 将 CMake、MinGW GCC 和 `mingw32-make` 加入 `PATH`，然后在项目根目录用 PowerShell 运行：
-
-```powershell
-.\build_test.bat
-.\build\test_v0.2.2.exe
-```
-
-[示例](test/test.c) 会打印温度、湿度和光照读数，随后每秒打印一次 `IDLE`。按 `Ctrl+C` 退出。
-
 **运行回归测试。** 构建后，在项目根目录运行 `.\build\test_v0.2.2.exe`，程序会运行全套测试并汇总结果。只跑队列满用例时，运行 `.\build\test_v0.2.2.exe queue_full`。也可以在 `build` 目录运行 `ctest --output-on-failure`。测试源码见 [test_v0.2.2.c](test/test_v0.2.2.c)。
 
 **接入裸机工程。** 将 `core/`、`include/` 和目标平台 Port 目录下的 `.c` 文件加入工程，并将项目根目录及这几个目录加入头文件搜索路径。包含 `framework.h` 后，在启动时调用一次 `Framework_init()`，用 `Subscriber_publish()` 注册回调，再进入 `Framework_loop()`。如果应用自己管理主循环，可以每轮调用一次 `Framework_Step()` 处理一个事件或检查一个 Idle 槽。应用或可屏蔽中断可用 `Event_publish()` 发布事件。
