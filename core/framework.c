@@ -3,15 +3,16 @@
 #include <stddef.h>
 #include "dispatcher.h"
 #include "queue.h"
+#include "subscriber.h"
 #ifdef SYS_1MS_WAKEUP
 #include "porting.h"
 #endif
 void Framework_init(void){
+    subseriber_pool_init();
+    Queue_init();
     #ifdef SYS_1MS_WAKEUP
     Port_1ms_wakeup_config();
     #endif
-    subseriber_pool_init();
-    Queue_init();
 }
 void Framework_loop(void){
     while(1){
@@ -33,8 +34,11 @@ event_t Event_publish(eventType_t type,void* priv){
 }
 event_t Subscriber_publish(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
-                            void* context)
+                            void* context,uint8_t id)
 {
-    subscriber_t sub = subscriber_make(subscribe_evt,handler,context);
+    subscriber_t sub = subscriber_make(subscribe_evt,handler,context,id);
     return Subscriber_add(&sub);
+}
+uint8_t Subscriber_logout(uint8_t id){
+    return Subscriber_del(id);
 }

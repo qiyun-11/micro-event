@@ -1,6 +1,6 @@
 #include "queue_ringbuf.h"
 #include <string.h>
-void ringbuf_init(ring_buffer_t* me){
+void Queue_ringbuf_init(ring_buffer_t* me){
     if(me == NULL){
         return;
     }

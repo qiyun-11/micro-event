@@ -1,17 +1,20 @@
 /*
  * 三个虚拟传感器各发一条读数，队列清空后每秒输出 IDLE。按 Ctrl+C 结束。
- * 在项目根目录用 PowerShell 编译：
- * gcc -std=c11 -Wall -Wextra -Werror -I. -Icore -Iinclude -Iport/cortex_m3 `
- *   -DFRAMEWORK_PORT_H '-DPort_enter_critical()=0u' '-DPort_exit_critical(saved)=((void)(saved))' `
- *   test_v0.1/test.c core/framework.c core/queue.c core/subscriber.c core/dispatcher.c include/queue_ringbuf.c -o test_v0.1.exe
- * 单线程测试将临界区操作替换为空操作，跳过 STM32 Port 的实现。
+ * 从项目根目录通过 CMake 构建 micro_events_demo 目标。
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "config.h"
 #include "framework.h"
 #include "queue.h"
+
+#ifdef SYS_1MS_WAKEUP
+void Port_1ms_wakeup_config(void)
+{
+}
+#endif
 
 /* 这三个业务事件编号仅用于本测试。 */
 static const eventType_t temperature_event = (eventType_t)64;
@@ -70,11 +73,11 @@ int main(void)
     setvbuf(stdout, NULL, _IONBF, 0);
     Framework_init();
 
-    checked(Subscriber_publish(temperature_event, temperature_task, "Temperature"),
+    checked(Subscriber_publish(temperature_event, temperature_task, "Temperature", 1),
             "subscribe temperature");
-    checked(Subscriber_publish(humidity_event, humidity_task, "Humidity"),
+    checked(Subscriber_publish(humidity_event, humidity_task, "Humidity", 1),
             "subscribe humidity");
-    checked(Subscriber_publish(light_event, light_task, "Light"),
+    checked(Subscriber_publish(light_event, light_task, "Light", 1),
             "subscribe light");
     checked(Queue_idle_add(idle), "register idle");
 

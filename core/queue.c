@@ -9,7 +9,7 @@ static IDLE_fn IDLE_queue[MAX_IDLE_EVENTS];
 static ring_buffer_t evt_buf;
 
 void Queue_init(void){
-    ringbuf_init(&evt_buf);
+    Queue_ringbuf_init(&evt_buf);
     IDLE_queue_idx=0;
     IDLE_queue_read_idx=0;
     for (size_t i = 0; i < MAX_IDLE_EVENTS; ++i) {
@@ -55,4 +55,29 @@ IDLE_fn Queue_idle_get(void){
     IDLE_fn cb = IDLE_queue[IDLE_queue_read_idx++];
     IDLE_queue_read_idx %= IDLE_queue_idx;
     return cb;
+}
+
+uint8_t Queue_idle_del(IDLE_fn fn){
+    uint8_t write = 0;
+    uint8_t removed = 0;
+    uint8_t next = IDLE_queue_read_idx;
+    
+    for(uint8_t read = 0;read < IDLE_queue_idx;read++){
+        if(IDLE_queue[read] == fn){
+            removed++;
+            if (read < IDLE_queue_read_idx){
+                --next;
+            }
+            continue;
+        }
+        if(write != read){
+            IDLE_queue[write] = IDLE_queue[read];
+        }
+
+        write++;
+    }
+
+    IDLE_queue_idx = write;
+    IDLE_queue_read_idx = next < write ? next : 0;
+    return removed;
 }

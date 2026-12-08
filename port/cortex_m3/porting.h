@@ -16,7 +16,6 @@ static inline void Port_Sleep(void){
 
 #ifdef SYS_1MS_WAKEUP
 void Port_1ms_wakeup_config(void);
-uint64_t Get_systick_ms(void);
 #endif
 
 #endif

@@ -74,7 +74,7 @@ static int test_queue_full(void)
     int samples[MAX_EVENTS + 1];
     fifo_log_t log = { .samples = samples };
 
-    CHECK(Subscriber_publish(NORMAL_EVT_0, record_fifo_event, &log).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, record_fifo_event, &log, 1).event_type == EVT_OK);
     CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
     for (size_t i = 0; i < MAX_EVENTS; ++i) {
         samples[i] = (int)i;
@@ -101,7 +101,7 @@ static int test_queue_empty(void)
 {
     unsigned int calls = 0;
 
-    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls, 1).event_type == EVT_OK);
     CHECK(Queue_pop().event_type == RINGBUF_EMPTY);
     Framework_Step();
     CHECK(calls == 0);
@@ -115,7 +115,7 @@ static int test_no_subscribers(void)
 {
     unsigned int calls = 0;
 
-    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls, 1).event_type == EVT_OK);
     CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
     CHECK(Event_publish(NORMAL_EVT_1, NULL).event_type == EVT_OK);
     Framework_Step();
@@ -160,11 +160,11 @@ static int test_multiple_subscribers(void)
     subscriber_log_t first = { .sample = &sample, .next = &next, .position = 0 };
     subscriber_log_t second = { .sample = &sample, .next = &next, .position = 1 };
 
-    CHECK(Subscriber_publish(NORMAL_EVT_0, record_subscriber, &first).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, record_subscriber, &first, 1).event_type == EVT_OK);
     if (MAX_SUBSCRIBERS > 2) {
-        CHECK(Subscriber_publish(NORMAL_EVT_0, NULL, NULL).event_type == EVT_OK);
+        CHECK(Subscriber_publish(NORMAL_EVT_0, NULL, NULL, 1).event_type == EVT_OK);
     }
-    CHECK(Subscriber_publish(NORMAL_EVT_0, record_subscriber, &second).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, record_subscriber, &second, 1).event_type == EVT_OK);
 
     CHECK(Event_publish(NORMAL_EVT_0, &sample).event_type == EVT_OK);
     Framework_Step();
@@ -178,13 +178,54 @@ static int test_subscriber_pool_full(void)
     unsigned int calls = 0;
 
     for (size_t i = 0; i < MAX_SUBSCRIBERS; ++i) {
-        CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls).event_type == EVT_OK);
+        CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls, 1).event_type == EVT_OK);
     }
-    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls).event_type
+    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls, 1).event_type
           == SUBSCRIBER_POOL_FULL);
     CHECK(Event_publish(NORMAL_EVT_0, NULL).event_type == EVT_OK);
     Framework_Step();
     CHECK(calls == MAX_SUBSCRIBERS);
+
+    CHECK(Subscriber_logout(1) == MAX_SUBSCRIBERS);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls, 1).event_type == EVT_OK);
+    CHECK(Event_publish(NORMAL_EVT_0, NULL).event_type == EVT_OK);
+    Framework_Step();
+    CHECK(calls == MAX_SUBSCRIBERS + 1U);
+    return EXIT_SUCCESS;
+}
+
+static int test_subscriber_logout(void)
+{
+    if (MAX_SUBSCRIBERS < 4) {
+        puts("Requires at least four subscription slots.");
+        return test_skipped;
+    }
+
+    enum { removed_group = 1, kept_group = 2, added_group = 3 };
+    int sample = 42;
+    unsigned int next = 0;
+    unsigned int removed_calls = 0;
+    subscriber_log_t first = { .sample = &sample, .next = &next, .position = 0 };
+    subscriber_log_t second = { .sample = &sample, .next = &next, .position = 1 };
+    subscriber_log_t added = { .sample = &sample, .next = &next, .position = 2 };
+
+    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &removed_calls, removed_group).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, record_subscriber, &first, kept_group).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_1, count_event, &removed_calls, removed_group).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, record_subscriber, &second, kept_group).event_type == EVT_OK);
+
+    CHECK(Subscriber_logout(removed_group) == 2);
+    CHECK(Subscriber_logout(removed_group) == 0);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, record_subscriber, &added, added_group).event_type == EVT_OK);
+
+    CHECK(Event_publish(NORMAL_EVT_1, NULL).event_type == EVT_OK);
+    Framework_Step();
+    CHECK(removed_calls == 0 && next == 0);
+
+    CHECK(Event_publish(NORMAL_EVT_0, &sample).event_type == EVT_OK);
+    Framework_Step();
+    CHECK(removed_calls == 0 && next == 3);
+    CHECK(first.calls == 1 && second.calls == 1 && added.calls == 1);
     return EXIT_SUCCESS;
 }
 
@@ -212,7 +253,7 @@ static int test_republish(void)
 {
     republish_log_t log = { .initial = 1, .queued = 2, .follow_up = 3 };
 
-    CHECK(Subscriber_publish(NORMAL_EVT_0, republish_event, &log).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, republish_event, &log, 1).event_type == EVT_OK);
     CHECK(Event_publish(NORMAL_EVT_0, &log.initial).event_type == EVT_OK);
     if (MAX_EVENTS > 1) {
         CHECK(Event_publish(NORMAL_EVT_0, &log.queued).event_type == EVT_OK);
@@ -259,6 +300,48 @@ static int test_idle_queue(void)
     return EXIT_SUCCESS;
 }
 
+static unsigned int middle_idle_calls;
+
+static void count_middle_idle(void)
+{
+    ++middle_idle_calls;
+}
+
+static int test_idle_delete(void)
+{
+    if (MAX_IDLE_EVENTS < 4) {
+        puts("Requires at least four idle slots.");
+        return test_skipped;
+    }
+
+    CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
+    CHECK(Queue_idle_add(count_middle_idle).event_type == EVT_OK);
+    CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
+    CHECK(Queue_idle_add(count_last_idle).event_type == EVT_OK);
+
+    Framework_Step();
+    Framework_Step();
+    CHECK(idle_calls == 1 && middle_idle_calls == 1 && last_idle_calls == 0);
+
+    CHECK(Queue_idle_del(count_idle) == 2);
+    CHECK(Queue_idle_del(count_idle) == 0);
+    Framework_Step();
+    CHECK(idle_calls == 1 && middle_idle_calls == 1 && last_idle_calls == 1);
+    Framework_Step();
+    CHECK(idle_calls == 1 && middle_idle_calls == 2 && last_idle_calls == 1);
+
+    CHECK(Queue_idle_del(count_last_idle) == 1);
+    Framework_Step();
+    CHECK(middle_idle_calls == 3 && last_idle_calls == 1);
+    CHECK(Queue_idle_del(count_middle_idle) == 1);
+    CHECK(Queue_idle_get() == NULL);
+
+    CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
+    Framework_Step();
+    CHECK(idle_calls == 2);
+    return EXIT_SUCCESS;
+}
+
 static jmp_buf loop_done;
 static unsigned int loop_events;
 
@@ -270,7 +353,7 @@ static void finish_loop(void)
 
 static int test_framework_loop(void)
 {
-    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &loop_events).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &loop_events, 1).event_type == EVT_OK);
     CHECK(Event_publish(NORMAL_EVT_0, NULL).event_type == EVT_OK);
     CHECK(Queue_idle_add(finish_loop).event_type == EVT_OK);
 
@@ -285,7 +368,7 @@ static int test_framework_loop(void)
 static int run_case_process(const char *program, const char *name)
 {
 #ifdef _WIN32
-    const char *const arguments[] = { "test_v0.2.0", name, NULL };
+    const char *const arguments[] = { "test_v0.2.2", name, NULL };
     intptr_t status = _spawnvp(_P_WAIT, program, arguments);
     if (status == -1) {
         perror("Could not start test process");
@@ -293,7 +376,7 @@ static int run_case_process(const char *program, const char *name)
     }
     return (int)status;
 #else
-    char *const arguments[] = { "test_v0.2.0", (char *)name, NULL };
+    char *const arguments[] = { "test_v0.2.2", (char *)name, NULL };
     pid_t child;
     int error = posix_spawnp(&child, program, NULL, NULL, arguments, environ);
     if (error != 0) {
@@ -325,8 +408,10 @@ int main(int argc, char **argv)
         { "no_subscribers", test_no_subscribers },
         { "multiple_subscribers", test_multiple_subscribers },
         { "subscriber_pool_full", test_subscriber_pool_full },
+        { "subscriber_logout", test_subscriber_logout },
         { "republish", test_republish },
         { "idle_queue", test_idle_queue },
+        { "idle_delete", test_idle_delete },
         { "framework_loop", test_framework_loop },
     };
     const size_t case_count = sizeof(cases) / sizeof(cases[0]);

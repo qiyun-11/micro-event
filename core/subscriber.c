@@ -6,17 +6,24 @@ static uint8_t subscriber_pool_idx=0;
 static subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
 
 void subseriber_pool_init(void){
+    subscriber_t initial = {
+        .handler = NULL,
+        .priv = NULL,
+        .subscribe_evt = (eventType_t)NULL
+    };
+    for(uint8_t i=0;i<MAX_SUBSCRIBERS;i++) subscriber_pool[i]=initial;
     subscriber_pool_idx=0;
 }
 
 subscriber_t subscriber_make(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
-                            void* context)
+                            void* context,uint8_t id)
 {
     subscriber_t sub = {
         .handler = handler,
         .priv = context,
-        .subscribe_evt = subscribe_evt
+        .subscribe_evt = subscribe_evt,
+        .id = id
     };
     return sub;
 }
@@ -49,4 +56,32 @@ const subscriber_t *Subscriber_get_from_start(uint8_t index){
         return NULL;
     }
     return &subscriber_pool[index];
+}
+/**
+ *  @brief sub删除，返回已删除个数
+ */
+uint8_t Subscriber_del(uint8_t id){
+    uint8_t write = 0;
+    uint8_t removed = 0;
+
+    for(uint8_t read = 0;read < subscriber_pool_idx;read++){
+        if(subscriber_pool[read].id == id){
+            removed++;
+            continue;
+        }
+        if(write != read){
+            subscriber_pool[write] = subscriber_pool[read];
+        }
+
+        write++;
+    }
+    // 清理尾部失效元素
+    #ifdef DEBUG
+    for(uint8_t i = write; i < subscriber_pool_idx; i++){
+        subscriber_pool[i].handler = NULL;
+        subscriber_pool[i].priv = NULL;
+    }
+    #endif
+    subscriber_pool_idx = write;
+    return removed;
 }

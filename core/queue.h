@@ -12,4 +12,6 @@ event_t Queue_pop(void);
 event_t Queue_idle_add(IDLE_fn fn);
 IDLE_fn Queue_idle_get(void);
 
+uint8_t Queue_idle_del(IDLE_fn fn);
+
 #endif

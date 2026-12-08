@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(micro_events_host_test LANGUAGES C)
 
-# The host targets run on one thread and need no MCU interrupt support.
+# The host tests run on one thread and need no MCU interrupt support.
 set(host_port_dir "${CMAKE_CURRENT_BINARY_DIR}/host_port")
 file(GENERATE OUTPUT "${host_port_dir}/porting.h" CONTENT [=[
 #ifndef FRAMEWORK_PORT_H
@@ -34,30 +34,25 @@ set(framework_sources
     include/queue_ringbuf.c
 )
 
-add_executable(micro_events_demo test/test.c ${framework_sources})
-set_target_properties(micro_events_demo PROPERTIES OUTPUT_NAME "test_v0.1")
+add_executable(micro_events_test test/test_v0.2.2.c ${framework_sources})
+set_target_properties(micro_events_test PROPERTIES OUTPUT_NAME "test_v0.2.2")
+# Exercise the test wakeup hook even when the project config disables it.
+target_compile_definitions(micro_events_test PRIVATE SYS_1MS_WAKEUP=)
 
-add_executable(micro_events_test test/test_v0.2.0.c ${framework_sources})
-set_target_properties(micro_events_test PROPERTIES OUTPUT_NAME "test_v0.2.0")
-# The test provides a wakeup hook that counts calls without touching hardware.
-target_compile_definitions(micro_events_test PRIVATE SYS_1MS_WAKEUP)
-
-foreach(target IN ITEMS micro_events_demo micro_events_test)
-    target_include_directories(${target} PRIVATE
-        "${host_port_dir}"
-        "${CMAKE_CURRENT_SOURCE_DIR}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/core"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    )
-    set_target_properties(${target} PROPERTIES
-        C_STANDARD 11
-        C_STANDARD_REQUIRED YES
-        C_EXTENSIONS NO
-    )
-    if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
-        target_compile_options(${target} PRIVATE -Wall -Wextra)
-    endif()
-endforeach()
+target_include_directories(micro_events_test PRIVATE
+    "${host_port_dir}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+set_target_properties(micro_events_test PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED YES
+    C_EXTENSIONS NO
+)
+if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    target_compile_options(micro_events_test PRIVATE -Wall -Wextra)
+endif()
 
 enable_testing()
 foreach(test_case IN ITEMS
@@ -66,8 +61,10 @@ foreach(test_case IN ITEMS
     no_subscribers
     multiple_subscribers
     subscriber_pool_full
+    subscriber_logout
     republish
     idle_queue
+    idle_delete
     framework_loop
 )
     add_test(NAME ${test_case} COMMAND micro_events_test ${test_case})
