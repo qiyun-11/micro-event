@@ -65,7 +65,7 @@ I posted this shit on github.
 .\build\test_v0.1.exe
 ```
 
-[示例](test_v0.1/test.c) 会打印温度、湿度和光照读数，随后每秒打印一次 `IDLE`。按 `Ctrl+C` 退出。
+[示例](test_v0.2.2/test_v0.2.2.c) 会运行十项测试
 
 **接入裸机工程。** 将 `core/`、`include/` 和目标平台 Port 目录下的 `.c` 文件加入工程，并将项目根目录及这几个目录加入头文件搜索路径。包含 `framework.h` 后，在启动时调用一次 `Framework_init()`，用 `Subscriber_publish()` 注册回调，再进入 `Framework_loop()`。应用或可屏蔽中断可用 `Event_pub
 
