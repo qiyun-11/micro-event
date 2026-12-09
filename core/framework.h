@@ -4,8 +4,7 @@
 #include "event.h"
 #include "subscriber.h"
 #include <stdbool.h>
-
-typedef void (*IDLE_fn)(void);
+#include "queue.h"
 
 void Framework_init(void);
 void Framework_loop(void);
