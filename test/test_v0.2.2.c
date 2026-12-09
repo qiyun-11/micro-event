@@ -75,7 +75,7 @@ static int test_queue_full(void)
     fifo_log_t log = { .samples = samples };
 
     CHECK(Subscriber_publish(NORMAL_EVT_0, record_fifo_event, &log, 1).event_type == EVT_OK);
-    CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
+    CHECK(Framework_idle_add(count_idle).event_type == EVT_OK);
     for (size_t i = 0; i < MAX_EVENTS; ++i) {
         samples[i] = (int)i;
         CHECK(Event_publish(NORMAL_EVT_0, &samples[i]).event_type == EVT_OK);
@@ -116,7 +116,7 @@ static int test_no_subscribers(void)
     unsigned int calls = 0;
 
     CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls, 1).event_type == EVT_OK);
-    CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
+    CHECK(Framework_idle_add(count_idle).event_type == EVT_OK);
     CHECK(Event_publish(NORMAL_EVT_1, NULL).event_type == EVT_OK);
     Framework_Step();
     CHECK(calls == 0);
@@ -282,10 +282,10 @@ static void count_last_idle(void)
 static int test_idle_queue(void)
 {
     for (size_t i = 1; i < MAX_IDLE_EVENTS; ++i) {
-        CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
+        CHECK(Framework_idle_add(count_idle).event_type == EVT_OK);
     }
-    CHECK(Queue_idle_add(count_last_idle).event_type == EVT_OK);
-    CHECK(Queue_idle_add(count_idle).event_type == IDLE_QUEUE_FULL);
+    CHECK(Framework_idle_add(count_last_idle).event_type == EVT_OK);
+    CHECK(Framework_idle_add(count_idle).event_type == IDLE_QUEUE_FULL);
 
     for (size_t round = 0; round < 2; ++round) {
         for (size_t i = 1; i < MAX_IDLE_EVENTS; ++i) {
@@ -314,29 +314,30 @@ static int test_idle_delete(void)
         return test_skipped;
     }
 
-    CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
-    CHECK(Queue_idle_add(count_middle_idle).event_type == EVT_OK);
-    CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
-    CHECK(Queue_idle_add(count_last_idle).event_type == EVT_OK);
+    CHECK(Framework_idle_add(count_idle).event_type == EVT_OK);
+    CHECK(Framework_idle_add(count_middle_idle).event_type == EVT_OK);
+    CHECK(Framework_idle_add(count_idle).event_type == EVT_OK);
+    CHECK(Framework_idle_add(count_last_idle).event_type == EVT_OK);
 
     Framework_Step();
     Framework_Step();
     CHECK(idle_calls == 1 && middle_idle_calls == 1 && last_idle_calls == 0);
 
-    CHECK(Queue_idle_del(count_idle) == 2);
-    CHECK(Queue_idle_del(count_idle) == 0);
+    CHECK(Framework_idle_del(count_idle));
+    CHECK(!Framework_idle_del(count_idle));
     Framework_Step();
     CHECK(idle_calls == 1 && middle_idle_calls == 1 && last_idle_calls == 1);
     Framework_Step();
     CHECK(idle_calls == 1 && middle_idle_calls == 2 && last_idle_calls == 1);
 
-    CHECK(Queue_idle_del(count_last_idle) == 1);
+    CHECK(Framework_idle_del(count_last_idle));
     Framework_Step();
     CHECK(middle_idle_calls == 3 && last_idle_calls == 1);
-    CHECK(Queue_idle_del(count_middle_idle) == 1);
-    CHECK(Queue_idle_get() == NULL);
+    CHECK(Framework_idle_del(count_middle_idle));
+    Framework_Step();
+    CHECK(idle_calls == 1 && middle_idle_calls == 3 && last_idle_calls == 1);
 
-    CHECK(Queue_idle_add(count_idle).event_type == EVT_OK);
+    CHECK(Framework_idle_add(count_idle).event_type == EVT_OK);
     Framework_Step();
     CHECK(idle_calls == 2);
     return EXIT_SUCCESS;
@@ -355,7 +356,7 @@ static int test_framework_loop(void)
 {
     CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &loop_events, 1).event_type == EVT_OK);
     CHECK(Event_publish(NORMAL_EVT_0, NULL).event_type == EVT_OK);
-    CHECK(Queue_idle_add(finish_loop).event_type == EVT_OK);
+    CHECK(Framework_idle_add(finish_loop).event_type == EVT_OK);
 
     if (setjmp(loop_done) == 0) {
         Framework_loop();

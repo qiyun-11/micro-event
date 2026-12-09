@@ -2,7 +2,7 @@
 #include "queue.h"
 #include "porting.h"
 #include "config.h"
-#include "string.h"
+#include <stddef.h>
 static uint8_t IDLE_queue_idx=0;
 static uint8_t IDLE_queue_read_idx=0;
 static IDLE_fn IDLE_queue[MAX_IDLE_EVENTS];

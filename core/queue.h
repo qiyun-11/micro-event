@@ -3,8 +3,7 @@
  */
 #ifndef FRAMEWORK_QUEUE_H
 #define FRAMEWORK_QUEUE_H
-#include "event.h"
-typedef void (*IDLE_fn)(void);//空闲队列回调函数指针
+#include "framework.h"
 void Queue_init(void);
 event_t Queue_push(event_t evt);
 event_t Queue_pop(void);

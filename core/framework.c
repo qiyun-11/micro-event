@@ -42,3 +42,13 @@ event_t Subscriber_publish(eventType_t subscribe_evt,
 uint8_t Subscriber_logout(uint8_t id){
     return Subscriber_del(id);
 }
+
+event_t Framework_idle_add(IDLE_fn fn)
+{
+    return Queue_idle_add(fn);
+}
+
+bool Framework_idle_del(IDLE_fn fn)
+{
+    return Queue_idle_del(fn);
+}
