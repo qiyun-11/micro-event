@@ -52,9 +52,9 @@ uint8_t Subscriber_get_count(void){
     return subscriber_pool_idx;
 }
 const subscriber_t *Subscriber_get_from_start(uint8_t index){
-    if(index >= subscriber_pool_idx){
-        return NULL;
-    }
+    //if(index >= subscriber_pool_idx){
+    //    return NULL;
+    //}
     return &subscriber_pool[index];
 }
 /**

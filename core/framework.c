@@ -22,7 +22,7 @@ void Framework_loop(void){
 void Framework_Step(void){
     event_t evt = Queue_pop();
     if(evt.event_type != RINGBUF_EMPTY){
-            dispatcher(evt);
+            dispatcher(&evt);
     }else{
         IDLE_fn cb = Queue_idle_get();
         if(cb!=NULL) cb();
@@ -43,12 +43,15 @@ uint8_t Subscriber_logout(uint8_t id){
     return Subscriber_del(id);
 }
 
-event_t Framework_idle_add(IDLE_fn fn)
-{
+event_t Framework_idle_add(IDLE_fn fn){
     return Queue_idle_add(fn);
 }
 
-bool Framework_idle_del(IDLE_fn fn)
-{
+uint8_t Framework_idle_del(IDLE_fn fn){
     return Queue_idle_del(fn);
+}
+
+event_t Event_pushfront(eventType_t type,void* priv){
+    event_t evt = event_make(type,priv);
+    return(Queue_pushfront(evt));
 }

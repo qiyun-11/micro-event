@@ -36,6 +36,10 @@ event_t Queue_pop(void){
 
 event_t Queue_idle_add(IDLE_fn fn){
     event_t err = {0};
+    if(fn == NULL){
+        err.event_type = NULL_PTR_ERR;
+        return err;
+    }
     if(IDLE_queue_idx>=MAX_IDLE_EVENTS){
         event_t err = {
             .event_type = IDLE_QUEUE_FULL,
@@ -80,4 +84,14 @@ uint8_t Queue_idle_del(IDLE_fn fn){
     IDLE_queue_idx = write;
     IDLE_queue_read_idx = next < write ? next : 0;
     return removed;
+}
+
+event_t Queue_pushfront(event_t evt){
+    if (evt.event_type == RINGBUF_EMPTY){
+        return event_make(EVENT_ERR, NULL);
+    }
+    uint32_t saved = Port_enter_critical();
+    event_t res = ringbuf_pushfront(&evt_buf,evt);
+    Port_exit_critical(saved);
+    return res;
 }

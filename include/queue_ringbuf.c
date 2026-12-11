@@ -47,3 +47,20 @@ event_t ringbuf_read_evt(ring_buffer_t* me){
     me->count--;
     return res;
 }
+
+event_t ringbuf_pushfront(ring_buffer_t* me,event_t evt){
+    event_t err = {0};
+    if(me == NULL){
+        err.event_type = NULL_PTR_ERR;
+        return err;
+    }
+    if(me->count >= me->size){
+        err.event_type = RINGBUF_FULL;
+        return err;
+    }
+    //me->head = (me->head == 0) ? (uint16_t)(me->size - 1) : (uint16_t)(me->head - 1);
+    me->head = ((me->head - 1u) & (me->size - 1u));
+    me->buffer[me->head] = evt;
+    me->count++;
+    return err;
+}

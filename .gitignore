@@ -54,4 +54,23 @@ dkms.conf
 # debug information files
 *.dwo
 
+# CMake and CTest output
 /build/
+/build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+/Testing/
+
+# Keil build output
+*.axf
+*.crf
+*.build_log.htm
+
+# Local IDE and tool caches
+/.cache/
+/.settings/
+/.vscode/
+/c_cpp_properties.json
+__pycache__/

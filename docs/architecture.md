@@ -1,28 +1,35 @@
 # Minimal Event Bus 架构
 
-Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务程序（ISR）或应用代码把事件放进同一个 FIFO，主循环取出事件后，按注册顺序调用匹配的订阅回调。事件队列、订阅表和空闲回调表都在编译期分配。
+Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务程序（ISR）或应用代码把事件放进同一个事件队列，主循环取出事件后，按注册顺序调用匹配的订阅回调。事件队列、订阅表和空闲回调表都在编译期分配。
 
 ## 框架运行原理
 
-1. **启动。** 应用调用一次 `Framework_init()`，随后用 `Subscriber_publish()` 注册订阅者，用 `Queue_idle_add()` 注册常驻 Idle Hook。初始化与注册完成后，再启用会发布事件的中断源。应用可以进入 `Framework_loop()`，也可以在自己的主循环中调用 `Framework_Step()`。
-2. **发布。** `Event_publish(type, priv)` 构造一个 `event_t` 并调用 `Queue_push()`。队列每次复制一个完整事件，在临界区内更新写索引和计数。返回 `EVT_OK` 表示已入队，订阅回调稍后由主循环执行。
-3. **分发。** `Framework_Step()` 每次调用一次 `Queue_pop()`。取到事件后，`dispatcher()` 按注册顺序遍历已注册的槽位。事件类型匹配且回调非空时，分发器将当前事件的地址和注册上下文传给回调。没有可调用的匹配回调时，该事件也会完成出队，本次调用随后返回。
+1. **启动。** 应用调用一次 `Framework_init()`，随后用 `Subscriber_publish()` 注册订阅者，用 `Framework_idle_add()` 注册常驻 Idle Hook。初始化与注册完成后，再启用会发布事件的中断源。应用可以进入 `Framework_loop()`，也可以在自己的主循环中调用 `Framework_Step()`。
+2. **发布。** `Event_publish(type, priv)` 将事件追加到队尾，`Event_pushfront(type, priv)` 将事件插到队头。两者都复制一个 `event_t`，并在临界区内更新索引和计数。返回 `EVT_OK` 表示入队成功，回调稍后由主循环执行。
+3. **分发。** `Framework_Step()` 每次调用一次 `Queue_pop()`。取到事件后，`Framework_Step()` 将当前事件的地址交给 `dispatcher()`，分发器按注册顺序遍历已注册的槽位。事件类型匹配且回调非空时，分发器将当前事件的地址和注册上下文传给回调。没有可调用的匹配回调时，该事件也会完成出队，本次调用随后返回。
 4. **空闲。** 出队返回 `RINGBUF_EMPTY` 时，`Framework_Step()` 检查 Idle 表中的下一个有效槽。有回调就执行一次，然后返回。轮询按已注册的槽位回绕，空表直接返回。队列持续有事件时，Idle Hook 会推迟。
 
-例如 A、B、C 按顺序订阅同一类型，B 的回调为空。分发器依次调用 A 和 C 的回调，并跳过 B。A 在回调中发布的新事件追加到队尾，主循环完成本次分发后才有机会取出它。事件按入队顺序处理，同一事件的回调共享主循环栈。
+例如 A、B、C 按顺序订阅同一类型，B 的回调为空。分发器依次调用 A 和 C 的回调，并跳过 B。A 在回调中通过 `Event_publish()` 发布的新事件追加到队尾，普通尾插按先进先出处理。如果 A 用 `Event_pushfront()`，新事件插到队头，等当前事件的全部回调执行完后优先取出。连续前插多个事件时，最后前插的事件先出队。同一事件的回调共享主循环栈。
 
 ## 模块职责
 
 | 模块 | 职责 |
 | --- | --- |
 | [事件类型](../core/event.h) | 定义 `eventType_t`、`event_t` 和构造函数 `event_make()`。事件包含类型和一个 `void *priv` 载荷指针。 |
-| [框架入口](../core/framework.h) / [主循环](../core/framework.c) | 提供初始化、事件发布、订阅注册和按组注销入口。`Framework_Step()` 每次处理一个事件或检查一个 Idle 槽，`Framework_loop()` 循环调用 `Framework_Step()`。 |
-| [队列管理](../core/queue.c) | 持有全局事件队列和独立的 Idle 表。对事件入队、出队加临界区保护，处理保留类型，管理 Idle Hook 的注册、删除与轮询。 |
-| [环形缓冲区](../include/queue_ringbuf.c) | 存储定长事件，以事件个数维护容量和计数。读写索引用容量减一作为位掩码回绕，队满时保留已有事件并拒绝新事件。 |
+| [框架入口](../core/framework.h) / [主循环](../core/framework.c) | 提供初始化、队尾发布、队头发布、订阅注册与按组注销、Idle Hook 增删等入口。`Framework_Step()` 每次处理一个事件或检查一个 Idle 槽，`Framework_loop()` 循环调用 `Framework_Step()`。 |
+| [队列管理](../core/queue.c) | 持有全局事件队列和独立的 Idle 表。对事件尾插、前插、出队加临界区保护，处理保留类型，管理 Idle Hook 的注册、删除与轮询。 |
+| [环形缓冲区](../include/queue_ringbuf.c) | 存储定长事件，以事件个数维护容量和计数。读写索引用 `size - 1` 作为位掩码回绕。尾插前移 `tail`，出队前移 `head`，前插用 `(head - 1u) & (size - 1u)` 更新 `head` 后写入。队满时两种发布方式都拒绝新事件，保留原有顺序。 |
 | [订阅管理](../core/subscriber.c) | 将注册对象追加到静态紧凑数组末尾。按组 ID 删除时原地压缩，保留其余订阅的注册顺序。 |
 | [分发器](../core/dispatcher.c) | 遍历已注册的订阅者，按事件类型匹配并调用非空回调。分发和业务回调均在队列临界区之外运行。 |
 | [Cortex-M3 Port](../port/cortex_m3/porting.h) | 通过 STM32F1 的 CMSIS 接口保存并恢复 `PRIMASK`。每次进入临界区都返回本次调用的原状态，由对应的退出操作恢复，支持嵌套。 |
 | [静态配置](../config.h) | 配置可排队的事件数、订阅槽数和 Idle 槽数。三个容量分别作用于各自的数据结构。 |
+| [单头文件生成器](../tools/generate_single_header.py) | 从多文件源码和 STM32F1 Port 生成 `micro_event.h`，以 `framework.h` 的函数声明识别公开 API。 |
+
+## 单头文件构建
+
+v0.3.0 的 STM32F1 发行版采用 [`micro_event.h`](../micro_event.h)。在一个 C 源文件内先定义 `MICRO_EVENT_IMPLEMENTATION` 再包含该头文件，其他翻译单元直接包含。实现单元需要独立的 [`config.h`](../config.h) 和 STM32F1 设备头文件。同一构建目标使用这个实现单元或多文件实现中的一种。
+
+`framework.h` 中声明的公开函数保留外部链接，其余框架函数在实现区声明为 `static inline`，编译器根据调用点决定是否展开。分发器直接接收 `Framework_Step()` 中当前事件的地址。修改多文件源码后，在项目根目录运行 `python tools/generate_single_header.py` 重新生成，用 `--check` 核对生成文件。
 
 ## 使用约定
 
@@ -35,17 +42,16 @@ Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务
 | `MAX_IDLE_EVENTS` | 8 | 常驻 Idle 回调槽数 |
 
 - **队列容量取 1～128 之间的 2 的幂。** 索引用位掩码回绕，`size` 与 `count` 均为 `uint8_t`。订阅表和 Idle 表的容量各取 1～255。
-- **事件编号约定为 0～254，255 保留。** 增加业务类型时选用未占用的编号，并避开已有框架状态值。
-- **检查返回对象的 `event_type`。** 入队成功返回 `EVT_OK`，队满返回 `RINGBUF_FULL`。`RINGBUF_EMPTY` 专供出队表示队空，将它传给 `Event_publish()` 或 `Queue_push()` 会直接返回 `EVENT_ERR`。订阅表或 Idle 表注册满时，分别返回 `SUBSCRIBER_POOL_FULL` 或 `IDLE_QUEUE_FULL`。调用方当场处理失败，队列故障的报告无需再次入队。
-- **只发布和订阅已分配的业务类型。** 分发器现在只遍历已注册槽，保留 255 是项目约定，可以按需要保留。
+- **事件编号约定为 0～254，255 保留。** 发布和订阅使用已分配的业务类型，为新类型选择未占用且避开框架状态值的编号。
+- **检查返回对象的 `event_type`。** 两种发布方式入队成功均返回 `EVT_OK`，队满返回 `RINGBUF_FULL`。`RINGBUF_EMPTY` 专供出队表示队空，传给 `Event_publish()` 或 `Event_pushfront()` 会返回 `EVENT_ERR`。订阅表或 Idle 表满时，分别返回 `SUBSCRIBER_POOL_FULL` 或 `IDLE_QUEUE_FULL`。调用方当场处理失败，队列故障的报告无需再次入队。
 ### 订阅与 Idle Hook 的增删
 
 | 接口 | 行为 |
 | --- | --- |
 | `Subscriber_publish(type, handler, context, id)` | 追加一条订阅。调用者指定 `uint8_t id` 作为组 ID。不同事件或回调可以共用同一个组 ID。分发按事件类型匹配。 |
 | `Subscriber_logout(id)` | 删除所有组 ID 匹配的订阅，返回删除数量。没有匹配项时返回 `0`。 |
-| `Queue_idle_add(fn)` | 将回调追加到 Idle 表，轮询按注册顺序进行。 |
-| `Queue_idle_del(fn)` | 按函数指针删除所有匹配的 Idle 槽，返回删除数量。没有匹配项时返回 `0`。 |
+| `Framework_idle_add(fn)` | 将回调追加到 Idle 表，轮询按注册顺序进行。传入 `NULL` 返回 `NULL_PTR_ERR`。 |
+| `Framework_idle_del(fn)` | 按函数指针删除所有匹配的 Idle 槽，以 `uint8_t` 返回删除数量。没有匹配项时返回 `0`。 |
 
 订阅与 Idle Hook 都使用紧凑数组。注册追加到表尾，删除时扫描并原地压缩一次，保留剩余条目的相对注册顺序。Idle 删除后，从旧游标指向的位置起，按原轮询顺序找到第一个仍在表中的回调继续。
 
@@ -61,9 +67,18 @@ v0.2.0 移除了 `subscriber_t.last_payload`。此前通过订阅句柄轮询载
 
 ### 并发和低功耗
 
-- 每次启动调用一次 `Framework_init()`。由同一个主循环执行订阅与 Idle Hook 的增删，例如在两次 `Framework_Step()` 之间调用。ISR 可以抢占主循环并通过 `Event_publish()` 发布事件。ISR、订阅回调和 Idle Hook 均不得增删两张表。事件队列的临界区通过 `PRIMASK` 屏蔽普通中断，NMI 与 HardFault 不在这套队列访问约定内。
+- 每次启动调用一次 `Framework_init()`。由同一个主循环执行订阅与 Idle Hook 的增删，例如在两次 `Framework_Step()` 之间调用。ISR 可以抢占主循环，并通过 `Event_publish()` 或 `Event_pushfront()` 入队。订阅与 Idle 表的增删留在分发之外执行。分发器读取一次订阅数，并只用 `i < count` 的索引访问订阅槽。事件队列的临界区通过 `PRIMASK` 屏蔽普通中断，NMI 与 HardFault 不在这套队列访问约定内。
 - 订阅回调和 Idle Hook 返回后，主循环才能处理下一个事件。耗时工作会延后后续分发，ISR 发布者仍可能继续填充队列。
-- 应用可以在 Idle Hook 中休眠。若 ISR 在主循环判空后、Idle Hook 休眠前将事件入队，事件会留在队列中，可能推迟到下次唤醒才处理。STM32F1 Port 启用 `SYS_1MS_WAKEUP` 时，`Framework_init()` 会配置 SysTick，应用需要提供 `SysTick_Handler()`。
+- 应用可以在 Idle Hook 中休眠。若 ISR 在主循环判空后、Idle Hook 休眠前将事件入队，事件会留在队列中，可能推迟到下次唤醒才处理。STM32F1 Port 启用 `SYS_1MS_WAKEUP` 时，`Framework_init()` 会配置 SysTick，应用需要提供 `SysTick_Handler()`。应用接管 SysTick 时可在 `config.h` 关闭该选项。
+
+## v0.3.0 性能基准
+
+在 STM32F103ZE、72 MHz、ARMCC 5 的单订阅者台架中，多文件 `-O2` 基线平均为 **449.778 周期**，`all_static_inline` 发行构建平均为 **274.250 周期（3.809 µs）**，累计降低 **39.03%**。裸机标志位轮询平均为 **74.000 周期（1.028 µs）**。这是 ISR 发布或置标志位到 GPIO 写入的端到端延迟，包含主循环等待，采样分布对 TIM2 中断相对于队列检查的进入时机较为敏感。 [基准报告与原始样本 CSV](../test/benchmark/isr-to-gpio-latency/isr-to-gpio-latency.md)
+
+将[框架版](../test/benchmark/isr-to-gpio-latency/testbench/tb_benchmark.c)和[裸机版](../test/benchmark/isr-to-gpio-latency/testbench/tb_without_framework.c)分别作为台架工程的入口构建。
+框架版使用板级 `SysTick_Handler()`，裸机版在自己的入口文件内提供该处理函数。
+
+[RFC](rfc/RCF%5Bbefore%20v0.3.0%5D.md) 中的单项发布与分发周期、同配置的 RAM / Flash 对比，以及积压时的前插延迟留待后续基准覆盖。
 
 ## 未实现项与设计范围
 
@@ -72,14 +87,15 @@ v0.2.0 移除了 `subscriber_t.last_payload`。此前通过订阅句柄轮询载
 - **调度与定时。** 按项目设计，框架采用协作式主循环，共享调用栈，使用静态存储。抢占式任务调度、独立任务栈、动态内存分配和软件定时器均在框架职责之外。
 
 ## 补充
+
 - **启动顺序与注册。** 调用一次 `Framework_init()`，完成所需的初始注册并检查返回值，再启用会发布事件的中断源。后续注册或删除由主循环在单步调用之间执行。重复注册会占用多个槽，同一个回调可能执行多次。 [框架初始化](../core/framework.c#L10) · [订阅注册](../core/framework.c#L35)
 
-- **发布与消费。** 应用、回调和普通可屏蔽 ISR 可以通过 `Event_publish()` 入队。由同一执行上下文运行 `Framework_loop()` 或调用 `Framework_Step()`。应用和 ISR 应避免直接调用 `Queue_pop()`、`dispatcher()` 或全局队列底层的 `ringbuf_*()`，以免取走待分发事件、递归分发或绕过临界区。NMI 与 HardFault 不在 `PRIMASK` 的保护范围内。临界区进入与退出应成对使用，并恢复各次调用自己的保存值。 [队列访问](../core/queue.c#L20) · [单步处理](../core/framework.c#L18) · [临界区](../port/cortex_m3/porting.h#L4)
+- **发布与消费。** 应用、回调和普通可屏蔽 ISR 可以通过 `Event_publish()` 或 `Event_pushfront()` 入队。由同一执行上下文运行 `Framework_loop()` 或调用 `Framework_Step()`。应用和 ISR 应避免直接调用 `Queue_pop()`、`dispatcher()` 或全局队列底层的 `ringbuf_*()`，以免取走待分发事件、递归分发或绕过临界区。NMI 与 HardFault 不在 `PRIMASK` 的保护范围内。临界区进入与退出应成对使用，并恢复各次调用自己的保存值。 [队列访问](../core/queue.c#L20) · [单步处理](../core/framework.c#L22) · [临界区](../port/cortex_m3/porting.h#L4)
 
-- 返回值与过载。 EVT_OK 表示事件已入队。无匹配订阅者时，事件正常消费后结束。`RINGBUF_FULL` 表示拒绝这条新事件，原有 FIFO 内容保留。发布方负责决定丢弃、记录或稍后重试。ISR 和主循环回调里都应避免循环重试等空位，因为释放空位依赖主循环继续出队。[framework.h (line 13)](D:/code/micro-events/core/framework.h:13) · [queue_ringbuf.c (line 21)](D:/code/micro-events/include/queue_ringbuf.c:21)
+- **返回值与过载。** `EVT_OK` 表示事件已入队。无匹配订阅者时，事件正常消费后结束。`RINGBUF_FULL` 表示拒绝新事件，保留已有队列内容及顺序。发布方负责决定丢弃、记录或稍后重试。ISR 和主循环回调里都应避免循环重试等空位，因为释放空位依赖主循环继续出队。 [发布接口](../core/framework.h#L11) · [队满处理](../include/queue_ringbuf.c#L14)
 
-- 事件载荷与上下文。 为每个业务类型约定载荷类型、对齐和是否允许 NULL。入队只复制指针，发布方要保证缓冲区在所有读取完成前有效，并协调 ISR 或 DMA 的复用时机。回调里的 evt 地址只在本次调用期间有效。注册 context 指向的对象应覆盖其使用期间。同一事件的多个订阅者共享载荷，默认按只读使用，确需修改时要事先约定读写顺序。[event.h (line 23)](D:/code/micro-events/core/event.h:23) · [queue_ringbuf.c (line 26)](D:/code/micro-events/include/queue_ringbuf.c:26) · [dispatcher.c (line 7)](D:/code/micro-events/core/dispatcher.c:7)
+- **事件载荷与上下文。** 为每个业务类型约定载荷类型、对齐和是否允许 `NULL`。入队复制 `event_t`，载荷指针引用发布方的缓冲区，发布方要保证缓冲区在所有读取完成前有效，并协调 ISR 或 DMA 的复用时机。回调里的 evt 地址只在本次调用期间有效。注册 context 指向的对象应覆盖其使用期间。同一事件的多个订阅者共享载荷，默认按只读使用，确需修改时要事先约定读写顺序。 [事件结构](../core/event.h#L23) · [队列复制](../include/queue_ringbuf.c#L26) · [分发实现](../core/dispatcher.c#L7)
 
 - **空回调。** `handler == NULL` 的订阅仍占用一个槽，分发时跳过该槽。应用若跨 ISR 共享自己保存的载荷状态，应负责同步访问。 [订阅注册](../core/subscriber.c#L33) · [分发实现](../core/dispatcher.c#L9)
 
-- 回调时长与休眠。 订阅回调和 Idle Hook 都应尽快返回，尤其不能等待由同一个主循环将来分发的事件。队列持续非空时，Idle Hook 可能一直得不到执行，周期任务应由独立时基驱动。按你已经接受的休眠设计，ISR 若在判空后、`WFI` 前完成入队，事件会留在队列里等待下一次有效唤醒。依赖 SysTick 兜底时，要在实际板卡和目标休眠模式下验证它确实能唤醒。[framework.c (line 11)](D:/code/micro-events/core/framework.c:11) · [architecture.md (line 53)](D:/code/micro-events/docs/architecture.md:53)
+- **回调时长与休眠。** 订阅回调和 Idle Hook 都应尽快返回，尤其不能等待由同一个主循环将来分发的事件。队列持续非空时，Idle Hook 可能一直得不到执行，周期任务应由独立时基驱动。ISR 若在判空后、`WFI` 前完成入队，事件会留在队列里等待下一次有效唤醒。依赖 SysTick 兜底时，要在实际板卡和目标休眠模式下验证它确实能唤醒。 [框架初始化](../core/framework.c#L10) · [并发和低功耗](#并发和低功耗)

@@ -1,3 +1,4 @@
+#include <stdint.h>
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -365,6 +366,12 @@ static int test_framework_loop(void)
     return EXIT_SUCCESS;
 }
 
+static int test_pushfront(void){
+    for(uint8_t i=0;i<MAX_EVENTS;i++)
+        CHECK(Event_pushfront(NORMAL_EVT_0,&i).event_type==EVT_OK);
+    return EXIT_SUCCESS;
+}
+
 /* Use a fresh process so each case calls Framework_init() once. */
 static int run_case_process(const char *program, const char *name)
 {
@@ -414,6 +421,7 @@ int main(int argc, char **argv)
         { "idle_queue", test_idle_queue },
         { "idle_delete", test_idle_delete },
         { "framework_loop", test_framework_loop },
+        {"test_pushfront",test_pushfront}
     };
     const size_t case_count = sizeof(cases) / sizeof(cases[0]);
 

@@ -1,4 +1,3 @@
-//bull shit c泛型都没有
 /**
  * @brief 事件全局队列，环形缓冲区实现
  */
@@ -18,4 +17,5 @@ typedef struct{
 void Queue_ringbuf_init(ring_buffer_t* me);
 event_t ringbuf_write_evt(ring_buffer_t* me, event_t evt);//-1表示失败，0表示成功
 event_t ringbuf_read_evt(ring_buffer_t* me);
+event_t ringbuf_pushfront(ring_buffer_t* me,event_t evt);
 #endif

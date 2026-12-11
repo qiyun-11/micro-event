@@ -66,6 +66,7 @@ foreach(test_case IN ITEMS
     idle_queue
     idle_delete
     framework_loop
+    test_pushfront
 )
     add_test(NAME ${test_case} COMMAND micro_events_test ${test_case})
     set_tests_properties(${test_case} PROPERTIES TIMEOUT 10 SKIP_RETURN_CODE 77)
