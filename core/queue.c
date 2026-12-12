@@ -3,18 +3,24 @@
 #include "porting.h"
 #include "config.h"
 #include <stddef.h>
+
+#ifndef USE_CONST_IDLE_POOL
 static uint8_t IDLE_queue_idx=0;
-static uint8_t IDLE_queue_read_idx=0;
 static IDLE_fn IDLE_queue[MAX_IDLE_EVENTS];
+#endif
+
+static uint8_t IDLE_queue_read_idx=0;
 static ring_buffer_t evt_buf;
 
 void Queue_init(void){
     Queue_ringbuf_init(&evt_buf);
-    IDLE_queue_idx=0;
     IDLE_queue_read_idx=0;
+#ifndef USE_CONST_IDLE_POOL
+    IDLE_queue_idx=0;
     for (size_t i = 0; i < MAX_IDLE_EVENTS; ++i) {
         IDLE_queue[i] = NULL;
     }
+#endif
 }
 
 event_t Queue_push(event_t evt){
@@ -33,7 +39,22 @@ event_t Queue_pop(void){
     return res;
 }
 
+IDLE_fn Queue_idle_get(void){
+#ifndef USE_CONST_IDLE_POOL
+    if (IDLE_queue_idx == 0) {
+        return NULL;
+    }
+    IDLE_fn cb = IDLE_queue[IDLE_queue_read_idx++];
+    IDLE_queue_read_idx %= IDLE_queue_idx;
+#endif
+#ifdef USE_CONST_IDLE_POOL
+    IDLE_fn cb = IDLE_queue_const[IDLE_queue_read_idx++];
+    IDLE_queue_read_idx %= MAX_IDLE_EVENTS;
+#endif
+    return cb;
+}
 
+#ifndef USE_CONST_IDLE_POOL
 event_t Queue_idle_add(IDLE_fn fn){
     event_t err = {0};
     if(fn == NULL){
@@ -50,15 +71,6 @@ event_t Queue_idle_add(IDLE_fn fn){
     IDLE_queue[IDLE_queue_idx] = fn;
     IDLE_queue_idx += 1;
     return err;
-}
-
-IDLE_fn Queue_idle_get(void){
-    if (IDLE_queue_idx == 0) {
-        return NULL;
-    }
-    IDLE_fn cb = IDLE_queue[IDLE_queue_read_idx++];
-    IDLE_queue_read_idx %= IDLE_queue_idx;
-    return cb;
 }
 
 uint8_t Queue_idle_del(IDLE_fn fn){
@@ -85,7 +97,7 @@ uint8_t Queue_idle_del(IDLE_fn fn){
     IDLE_queue_read_idx = next < write ? next : 0;
     return removed;
 }
-
+#endif
 event_t Queue_pushfront(event_t evt){
     if (evt.event_type == RINGBUF_EMPTY){
         return event_make(EVENT_ERR, NULL);

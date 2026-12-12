@@ -32,7 +32,7 @@ LOCAL_INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"')
 FUNCTION = re.compile(
     r"^(?!typedef\b)(?P<storage>(?:(?:static|extern|inline)[ \t]+)*)"
     r"(?:[A-Za-z_]\w*[ \t]+)+\**[ \t]*(?P<name>[A-Za-z_]\w*)"
-    r"[ \t]*\([^;{}]*?\)\s*(?:;[^\n]*|\{(?:[^\n]*\}[ \t]*$|[\s\S]*?^}))",
+    r"[ \t]*\([^;{}]*?\)\s*(?:;[^\n]*|(?P<definition>\{(?:[^\n]*\}[ \t]*$|[\s\S]*?^})))",
     re.MULTILINE,
 )
 
@@ -51,6 +51,7 @@ def append_sources(parts, paths, included, rewrite_function):
                     raise ValueError(f"{relative}:{number} includes {header}, which must be listed earlier")
             lines.append(line.rstrip())
         content = FUNCTION.sub(rewrite_function, "\n".join(lines))
+        content = re.sub(r"(?m)^#ifn?def[ \t]+\w+\n\n*#endif(?:\n|$)", "", content)
         content = re.sub(r"\n{3,}", "\n\n", content).strip("\n")
         parts.append(f"/* {relative} */\n" + content)
         if source.suffix == ".h":
@@ -64,12 +65,14 @@ def make_static_inline(function):
 def render_header():
     api_source = (ROOT / API_HEADER).read_text(encoding="utf-8")
     public_api = {function["name"] for function in FUNCTION.finditer(api_source)}
-    private_functions = []
+    private_definitions = []
 
     def move_private_function(function):
         if function["name"] in public_api:
             return function[0]
-        private_functions.append(make_static_inline(function))
+        # Implementation files already declare or define each private function before use.
+        if function["definition"] is not None:
+            private_definitions.append(make_static_inline(function))
         return ""
 
     def inline_private_function(function):
@@ -88,20 +91,19 @@ def render_header():
         " */",
         f"/*\n{license_text}\n*/",
         "#ifndef MICRO_EVENT_SINGLE_HEADER_H\n#define MICRO_EVENT_SINGLE_HEADER_H",
+        '#include "config.h"',
     ]
-    included = set()
+    included = {"config.h"}
     append_sources(parts, PUBLIC_HEADERS, included, move_private_function)
     parts.extend((
         "#endif /* MICRO_EVENT_SINGLE_HEADER_H */",
         "#if defined(MICRO_EVENT_IMPLEMENTATION) && !defined(MICRO_EVENT_IMPLEMENTATION_INCLUDED)\n"
-        "#define MICRO_EVENT_IMPLEMENTATION_INCLUDED\n\n"
-        '#include "config.h"',
+        "#define MICRO_EVENT_IMPLEMENTATION_INCLUDED",
     ))
-    included.add("config.h")
-    if private_functions:
+    if private_definitions:
         parts.append(
             "/* Internal functions from the public type headers. */\n"
-            + "\n\n".join(private_functions)
+            + "\n\n".join(private_definitions)
         )
     append_sources(parts, IMPLEMENTATION_FILES, included, inline_private_function)
     parts.append("#endif /* MICRO_EVENT_IMPLEMENTATION */")

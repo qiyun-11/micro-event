@@ -10,6 +10,7 @@
 # Linker output
 *.ilk
 *.map
+!/test/benchmark/stm32f103-memory/*.map
 *.exp
 
 # Precompiled Headers

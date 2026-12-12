@@ -2,6 +2,8 @@
 #include "config.h"
 #include <stddef.h>
 #include <stdint.h>
+
+#ifndef USE_CONST_SUB_POOL
 static uint8_t subscriber_pool_idx=0;
 static subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
 
@@ -14,6 +16,7 @@ void subseriber_pool_init(void){
     for(uint8_t i=0;i<MAX_SUBSCRIBERS;i++) subscriber_pool[i]=initial;
     subscriber_pool_idx=0;
 }
+#endif
 
 subscriber_t subscriber_make(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
@@ -27,6 +30,8 @@ subscriber_t subscriber_make(eventType_t subscribe_evt,
     };
     return sub;
 }
+
+#ifndef USE_CONST_SUB_POOL
 /**
  * @brief 如成功，返回的event.priv是subscriber的句柄指针
  */
@@ -48,15 +53,6 @@ event_t Subscriber_add(subscriber_t* subscriber){
     return err;
 }
 
-uint8_t Subscriber_get_count(void){
-    return subscriber_pool_idx;
-}
-const subscriber_t *Subscriber_get_from_start(uint8_t index){
-    //if(index >= subscriber_pool_idx){
-    //    return NULL;
-    //}
-    return &subscriber_pool[index];
-}
 /**
  *  @brief sub删除，返回已删除个数
  */
@@ -84,4 +80,27 @@ uint8_t Subscriber_del(uint8_t id){
     #endif
     subscriber_pool_idx = write;
     return removed;
+}
+#endif
+
+uint8_t Subscriber_get_count(void){
+#ifndef USE_CONST_SUB_POOL
+    return subscriber_pool_idx;
+#endif
+
+#ifdef USE_CONST_SUB_POOL
+    return MAX_SUBSCRIBERS;
+#endif
+}
+const subscriber_t *Subscriber_get_from_start(uint8_t index){
+    //if(index >= subscriber_pool_idx){
+    //    return NULL;
+    //}
+#ifndef USE_CONST_SUB_POOL
+    return &subscriber_pool[index];
+#endif
+
+#ifdef USE_CONST_SUB_POOL
+    return &subscriber_pool_const[index];
+#endif
 }

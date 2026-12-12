@@ -8,7 +8,10 @@
 #include "porting.h"
 #endif
 void Framework_init(void){
+
+#ifndef USE_CONST_SUB_POOL
     subseriber_pool_init();
+#endif
     Queue_init();
     #ifdef SYS_1MS_WAKEUP
     Port_1ms_wakeup_config();
@@ -32,6 +35,7 @@ event_t Event_publish(eventType_t type,void* priv){
     event_t evt = event_make(type,priv);
     return(Queue_push(evt));
 }
+#ifndef USE_CONST_SUB_POOL
 event_t Subscriber_publish(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
                             void* context,uint8_t id)
@@ -42,7 +46,9 @@ event_t Subscriber_publish(eventType_t subscribe_evt,
 uint8_t Subscriber_logout(uint8_t id){
     return Subscriber_del(id);
 }
+#endif
 
+#ifndef USE_CONST_IDLE_POOL
 event_t Framework_idle_add(IDLE_fn fn){
     return Queue_idle_add(fn);
 }
@@ -50,6 +56,7 @@ event_t Framework_idle_add(IDLE_fn fn){
 uint8_t Framework_idle_del(IDLE_fn fn){
     return Queue_idle_del(fn);
 }
+#endif
 
 event_t Event_pushfront(eventType_t type,void* priv){
     event_t evt = event_make(type,priv);

@@ -1,5 +1,7 @@
 # ISR-to-GPIO Latency Benchmark
 
+## English
+
 The benchmark ran on an STM32F103ZE at 72 MHz with ARMCC 5.06 update 7.
 TIM2 triggered every 10 ms, and each run recorded 1,000 samples with a polling
 main loop. The framework runs used one subscriber. DWT counted cycles from
@@ -47,6 +49,27 @@ were **179 cycles** and **218 cycles** lower, respectively.
 The generator keeps the API declared in `core/framework.h` public and emits
 internal functions as `static inline`.
 
+### Dynamic and static tables with SysTick disabled
+
+Each run captured 1,000 samples with SysTick disabled. Both builds used an
+eight-slot event queue, one active subscriber, and no Idle callback. The dynamic
+build reserved eight slots in each table. The static build used a one-entry
+subscriber table and a one-entry Idle table with a null callback.
+
+| Build | Mean (cycles) | Min | Max | Median | P95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Dynamic tables, first run](cycles_dynamic_pools_no_systick.csv) | 278.846 | 236 | 306 | 283 | 306 |
+| [Dynamic tables, retest](cycles_dynamic_pools_no_systick_v2.csv) | 278.596 | 236 | 306 | 279 | 306 |
+| [Static tables](cycles_const_pools_no_systick.csv) | 286.130 | 243 | 321 | 289 | 321 |
+
+The two dynamic-table means differed by **0.250 cycles**. Their combined mean
+was **278.721 cycles (3.871 µs at 72 MHz)** across 2,000 samples. The static-table
+run averaged **286.130 cycles (3.974 µs)**, **7.409 cycles (0.103 µs)** higher.
+These measurements cover the end-to-end latency of the two builds, which used
+different table capacities. The interval includes the wait for the polling loop.
+
+## 中文
+
 测试在主频为 72 MHz 的 STM32F103ZE 上运行，使用 ARMCC 5.06 update 7 编译。
 TIM2 每 10 ms 触发一次，主循环持续轮询，每轮采集 1,000 个样本。框架版使用一个订阅者，
 DWT 从 ISR 调用 `Event_publish()` 前计时，到订阅回调写入 GPIO 后结束。裸机版沿用相同的
@@ -83,3 +106,19 @@ TIM2、SysTick、LED 和 DWT 配置，从 ISR 置标志位前计时，到主循�
 
 **最终发行版。** 采用 `all_static_inline` 单头文件构建。生成器保留 `core/framework.h`
 声明的公开 API，其余内部函数统一声明为 `static inline`。
+
+### 关闭 SysTick 后的动态表与静态表实测
+
+三轮都关闭 SysTick，每轮采集 1,000 个样本。两个构建都使用 8 槽事件队列、一个有效订阅者，
+且没有 Idle 回调。动态版的两张表各预留 8 槽。静态版的两张表各有一个表项，Idle 表项为空。
+
+| 构建 | 平均（周期） | 最小 | 最大 | 中位数 | P95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [动态表首测](cycles_dynamic_pools_no_systick.csv) | 278.846 | 236 | 306 | 283 | 306 |
+| [动态表复测](cycles_dynamic_pools_no_systick_v2.csv) | 278.596 | 236 | 306 | 279 | 306 |
+| [静态表实测](cycles_const_pools_no_systick.csv) | 286.130 | 243 | 321 | 289 | 321 |
+
+动态表两轮的平均值相差 **0.250 周期**，合并 2,000 个样本后的平均值为
+**278.721 周期（72 MHz 下为 3.871 µs）**。静态表这轮平均为 **286.130 周期（3.974 µs）**，
+多 **7.409 周期（0.103 µs）**。这组数据比较的是表容量不同的两种构建的端到端延迟，
+计时包含主循环轮询等待。

@@ -1,5 +1,7 @@
 #ifndef FRAMEWORK_SUBSCRIBER_H
 #define FRAMEWORK_SUBSCRIBER_H
+
+#include "config.h"
 #include "event.h"
 #include <stdint.h>
 
@@ -11,13 +13,19 @@ typedef struct subscriber{
     void* priv;           /* 注册时传入的上下文 */
 }subscriber_t;
 
-void subseriber_pool_init(void);
+#ifdef USE_CONST_SUB_POOL
+extern const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS];
+#endif
+
 subscriber_t subscriber_make(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
                             void* context,uint8_t id);
-event_t Subscriber_add(subscriber_t* subscriber);        
+#ifndef USE_CONST_SUB_POOL
+void subseriber_pool_init(void);
+event_t Subscriber_add(subscriber_t* subscriber);   
+uint8_t Subscriber_del(uint8_t id);
+#endif     
 uint8_t Subscriber_get_count(void);
 const subscriber_t *Subscriber_get_from_start(uint8_t index);
-uint8_t Subscriber_del(uint8_t id);
 
 #endif

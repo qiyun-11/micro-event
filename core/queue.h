@@ -3,17 +3,27 @@
  */
 #ifndef FRAMEWORK_QUEUE_H
 #define FRAMEWORK_QUEUE_H
+
+#include "config.h"
 #include "event.h"
 #include <stdint.h>
+
 typedef void (*IDLE_fn)(void);
+
+#ifdef USE_CONST_IDLE_POOL
+extern const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS];
+#endif
+
 void Queue_init(void);
 event_t Queue_push(event_t evt);
 event_t Queue_pushfront(event_t evt);
 event_t Queue_pop(void);
 
+#ifndef USE_CONST_IDLE_POOL
 event_t Queue_idle_add(IDLE_fn fn);
+uint8_t Queue_idle_del(IDLE_fn fn);
+#endif
 IDLE_fn Queue_idle_get(void);
 
-uint8_t Queue_idle_del(IDLE_fn fn);
 
 #endif

@@ -1,13 +1,13 @@
 # Minimal Event Bus 架构
 
-Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务程序（ISR）或应用代码把事件放进同一个事件队列，主循环取出事件后，按注册顺序调用匹配的订阅回调。事件队列、订阅表和空闲回调表都在编译期分配。
+Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务程序（ISR）或应用代码把事件放进同一个事件队列，主循环取出事件后，按订阅表顺序调用匹配的回调。事件队列、订阅表和 Idle 表的存储空间都在编译期确定。订阅表和 Idle 表可分别选择运行时注册或应用定义的静态表。
 
 ## 框架运行原理
 
-1. **启动。** 应用调用一次 `Framework_init()`，随后用 `Subscriber_publish()` 注册订阅者，用 `Framework_idle_add()` 注册常驻 Idle Hook。初始化与注册完成后，再启用会发布事件的中断源。应用可以进入 `Framework_loop()`，也可以在自己的主循环中调用 `Framework_Step()`。
+1. **启动。** 静态表在应用源码中定义。启动时调用一次 `Framework_init()`。动态订阅表用 `Subscriber_publish()` 注册订阅者，动态 Idle 表用 `Framework_idle_add()` 注册回调。初始化和动态注册完成后，再启用会发布事件的中断源。应用可以进入 `Framework_loop()`，也可以在自己的主循环中调用 `Framework_Step()`。
 2. **发布。** `Event_publish(type, priv)` 将事件追加到队尾，`Event_pushfront(type, priv)` 将事件插到队头。两者都复制一个 `event_t`，并在临界区内更新索引和计数。返回 `EVT_OK` 表示入队成功，回调稍后由主循环执行。
-3. **分发。** `Framework_Step()` 每次调用一次 `Queue_pop()`。取到事件后，`Framework_Step()` 将当前事件的地址交给 `dispatcher()`，分发器按注册顺序遍历已注册的槽位。事件类型匹配且回调非空时，分发器将当前事件的地址和注册上下文传给回调。没有可调用的匹配回调时，该事件也会完成出队，本次调用随后返回。
-4. **空闲。** 出队返回 `RINGBUF_EMPTY` 时，`Framework_Step()` 检查 Idle 表中的下一个有效槽。有回调就执行一次，然后返回。轮询按已注册的槽位回绕，空表直接返回。队列持续有事件时，Idle Hook 会推迟。
+3. **分发。** `Framework_Step()` 每次调用一次 `Queue_pop()`。取到事件后，`Framework_Step()` 将当前事件的地址交给 `dispatcher()`，动态订阅表按注册顺序遍历已注册的槽，静态订阅表按数组下标遍历全部配置槽。事件类型匹配且回调非空时，分发器传入当前事件的地址和订阅条目保存的上下文。没有可调用的匹配回调时，该事件也会完成出队，本次调用随后返回。
+4. **空闲。** 出队返回 `RINGBUF_EMPTY` 时，`Framework_Step()` 检查 Idle 表的下一个槽。有回调就执行一次，然后返回。动态表按已注册槽数回绕，尚无注册时直接返回。静态表按配置槽数回绕。队列持续有事件时，Idle Hook 会推迟。
 
 例如 A、B、C 按顺序订阅同一类型，B 的回调为空。分发器依次调用 A 和 C 的回调，并跳过 B。A 在回调中通过 `Event_publish()` 发布的新事件追加到队尾，普通尾插按先进先出处理。如果 A 用 `Event_pushfront()`，新事件插到队头，等当前事件的全部回调执行完后优先取出。连续前插多个事件时，最后前插的事件先出队。同一事件的回调共享主循环栈。
 
@@ -16,13 +16,13 @@ Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务
 | 模块 | 职责 |
 | --- | --- |
 | [事件类型](../core/event.h) | 定义 `eventType_t`、`event_t` 和构造函数 `event_make()`。事件包含类型和一个 `void *priv` 载荷指针。 |
-| [框架入口](../core/framework.h) / [主循环](../core/framework.c) | 提供初始化、队尾发布、队头发布、订阅注册与按组注销、Idle Hook 增删等入口。`Framework_Step()` 每次处理一个事件或检查一个 Idle 槽，`Framework_loop()` 循环调用 `Framework_Step()`。 |
-| [队列管理](../core/queue.c) | 持有全局事件队列和独立的 Idle 表。对事件尾插、前插、出队加临界区保护，处理保留类型，管理 Idle Hook 的注册、删除与轮询。 |
+| [框架入口](../core/framework.h) / [主循环](../core/framework.c) | 提供初始化、队尾发布、队头发布，以及动态表的注册和删除接口。`Framework_Step()` 每次处理一个事件或检查一个 Idle 槽，`Framework_loop()` 循环调用 `Framework_Step()`。 |
+| [队列管理](../core/queue.c) | 持有全局事件队列，对尾插、前插、出队加临界区保护并处理保留类型。管理动态 Idle 表的增删与轮询，静态模式下读取应用定义的 Idle 表。 |
 | [环形缓冲区](../include/queue_ringbuf.c) | 存储定长事件，以事件个数维护容量和计数。读写索引用 `size - 1` 作为位掩码回绕。尾插前移 `tail`，出队前移 `head`，前插用 `(head - 1u) & (size - 1u)` 更新 `head` 后写入。队满时两种发布方式都拒绝新事件，保留原有顺序。 |
-| [订阅管理](../core/subscriber.c) | 将注册对象追加到静态紧凑数组末尾。按组 ID 删除时原地压缩，保留其余订阅的注册顺序。 |
-| [分发器](../core/dispatcher.c) | 遍历已注册的订阅者，按事件类型匹配并调用非空回调。分发和业务回调均在队列临界区之外运行。 |
+| [订阅管理](../core/subscriber.c) | 动态模式下追加订阅，按组 ID 删除时原地压缩并保留注册顺序。静态模式下提供应用定义的订阅表和编译期槽数。 |
+| [分发器](../core/dispatcher.c) | 按所选模式遍历订阅表，匹配事件类型并调用非空回调。分发和业务回调均在队列临界区之外运行。 |
 | [Cortex-M3 Port](../port/cortex_m3/porting.h) | 通过 STM32F1 的 CMSIS 接口保存并恢复 `PRIMASK`。每次进入临界区都返回本次调用的原状态，由对应的退出操作恢复，支持嵌套。 |
-| [静态配置](../config.h) | 配置可排队的事件数、订阅槽数和 Idle 槽数。三个容量分别作用于各自的数据结构。 |
+| [静态配置](../config.h) | 配置事件队列容量和两张表的槽数，并独立选择订阅表、Idle 表的模式。 |
 | [单头文件生成器](../tools/generate_single_header.py) | 从多文件源码和 STM32F1 Port 生成 `micro_event.h`，以 `framework.h` 的函数声明识别公开 API。 |
 
 ## 单头文件构建
@@ -43,8 +43,26 @@ v0.3.0 的 STM32F1 发行版采用 [`micro_event.h`](../micro_event.h)。在一�
 
 - **队列容量取 1～128 之间的 2 的幂。** 索引用位掩码回绕，`size` 与 `count` 均为 `uint8_t`。订阅表和 Idle 表的容量各取 1～255。
 - **事件编号约定为 0～254，255 保留。** 发布和订阅使用已分配的业务类型，为新类型选择未占用且避开框架状态值的编号。
-- **检查返回对象的 `event_type`。** 两种发布方式入队成功均返回 `EVT_OK`，队满返回 `RINGBUF_FULL`。`RINGBUF_EMPTY` 专供出队表示队空，传给 `Event_publish()` 或 `Event_pushfront()` 会返回 `EVENT_ERR`。订阅表或 Idle 表满时，分别返回 `SUBSCRIBER_POOL_FULL` 或 `IDLE_QUEUE_FULL`。调用方当场处理失败，队列故障的报告无需再次入队。
-### 订阅与 Idle Hook 的增删
+- **检查返回对象的 `event_type`。** 两种发布方式入队成功均返回 `EVT_OK`，队满返回 `RINGBUF_FULL`。`RINGBUF_EMPTY` 专供出队表示队空，传给 `Event_publish()` 或 `Event_pushfront()` 会返回 `EVENT_ERR`。动态订阅表或 Idle 表注册满时，分别返回 `SUBSCRIBER_POOL_FULL` 或 `IDLE_QUEUE_FULL`。调用方当场处理失败，队列故障的报告无需再次入队。
+
+### 静态订阅表与 Idle 表
+
+在 `config.h` 中独立开启下列选项，并让应用和框架的各个源文件使用同一份配置。
+每张启用的表由应用在一个 C 源文件中定义一次，使用 `const` 和外部链接。多文件构建
+包含 `framework.h`，单头文件构建包含 `micro_event.h`。
+
+| 选项 | 应用定义 | 静态模式下不可用的接口 |
+| --- | --- | --- |
+| `USE_CONST_SUB_POOL` | `const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS]` | `Subscriber_publish()`、`Subscriber_logout()` |
+| `USE_CONST_IDLE_POOL` | `const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS]` | `Framework_idle_add()`、`Framework_idle_del()` |
+
+动态表的配置值是容量上限，分发或轮询使用当前已注册的槽数。静态订阅表每次分发依次
+检查 `MAX_SUBSCRIBERS` 个槽，空回调会被跳过。静态 Idle 表每个空闲步检查一个槽，
+并按 `MAX_IDLE_EVENTS` 回绕。空槽也会推进游标。没有 Idle 回调时，可以将
+`MAX_IDLE_EVENTS` 设为 1，再用 `{NULL}` 初始化对应的表。订阅的 `priv` 仍用于传递
+回调上下文，可以指向应用管理的可写对象。 [完整配置与代码示例](../README.md#静态订阅表与-idle-表)
+
+### 动态订阅与 Idle Hook 的增删
 
 | 接口 | 行为 |
 | --- | --- |
@@ -53,13 +71,13 @@ v0.3.0 的 STM32F1 发行版采用 [`micro_event.h`](../micro_event.h)。在一�
 | `Framework_idle_add(fn)` | 将回调追加到 Idle 表，轮询按注册顺序进行。传入 `NULL` 返回 `NULL_PTR_ERR`。 |
 | `Framework_idle_del(fn)` | 按函数指针删除所有匹配的 Idle 槽，以 `uint8_t` 返回删除数量。没有匹配项时返回 `0`。 |
 
-订阅与 Idle Hook 都使用紧凑数组。注册追加到表尾，删除时扫描并原地压缩一次，保留剩余条目的相对注册顺序。Idle 删除后，从旧游标指向的位置起，按原轮询顺序找到第一个仍在表中的回调继续。
+两张动态表都使用紧凑数组。注册追加到表尾，删除时扫描并原地压缩一次，保留剩余条目的相对注册顺序。Idle 删除后，从旧游标指向的位置起，按原轮询顺序找到第一个仍在表中的回调继续。
 
 注册成功时返回对象的 `priv` 指向当时的订阅槽。注销可能移动剩余订阅，调用注销后应丢弃此前保存的槽位指针。需要注销时保存应用选定的组 ID。
 
 ### 回调与载荷生命周期
 
-回调签名为 `void handler(const event_t *evt, void *context)`。`evt->priv` 指向本次事件的载荷，`context` 是注册时存入 `subscriber_t.priv` 的指针。多个订阅者可以复用同一个回调，并各自传入自己的设备实例。回调中的 `evt` 指针仅在本次调用期间有效。注册上下文指向的对象应在使用它的回调期间保持有效。
+回调签名为 `void handler(const event_t *evt, void *context)`。`evt->priv` 指向本次事件的载荷，`context` 来自 `subscriber_t.priv`，由动态注册或静态表初始化提供。多个订阅者可以复用同一个回调，并各自传入自己的设备实例。回调中的 `evt` 指针仅在本次调用期间有效。注册上下文指向的对象应在使用它的回调期间保持有效。
 
 v0.2.0 移除了 `subscriber_t.last_payload`。此前通过订阅句柄轮询载荷的应用，可以注册一个回调，把需要保留的值从 `evt->priv` 复制到 `context` 指向的应用状态，之后再从该状态读取。
 
@@ -67,7 +85,7 @@ v0.2.0 移除了 `subscriber_t.last_payload`。此前通过订阅句柄轮询载
 
 ### 并发和低功耗
 
-- 每次启动调用一次 `Framework_init()`。由同一个主循环执行订阅与 Idle Hook 的增删，例如在两次 `Framework_Step()` 之间调用。ISR 可以抢占主循环，并通过 `Event_publish()` 或 `Event_pushfront()` 入队。订阅与 Idle 表的增删留在分发之外执行。分发器读取一次订阅数，并只用 `i < count` 的索引访问订阅槽。事件队列的临界区通过 `PRIMASK` 屏蔽普通中断，NMI 与 HardFault 不在这套队列访问约定内。
+- 每次启动调用一次 `Framework_init()`。动态订阅与 Idle Hook 的增删由同一个主循环执行，例如在两次 `Framework_Step()` 之间调用。ISR 可以抢占主循环，并通过 `Event_publish()` 或 `Event_pushfront()` 入队。订阅与 Idle 表的增删留在分发之外执行。分发器读取一次槽数，并只用 `i < count` 的索引访问订阅表。事件队列的临界区通过 `PRIMASK` 屏蔽普通中断，NMI 与 HardFault 不在这套队列访问约定内。
 - 订阅回调和 Idle Hook 返回后，主循环才能处理下一个事件。耗时工作会延后后续分发，ISR 发布者仍可能继续填充队列。
 - 应用可以在 Idle Hook 中休眠。若 ISR 在主循环判空后、Idle Hook 休眠前将事件入队，事件会留在队列中，可能推迟到下次唤醒才处理。STM32F1 Port 启用 `SYS_1MS_WAKEUP` 时，`Framework_init()` 会配置 SysTick，应用需要提供 `SysTick_Handler()`。应用接管 SysTick 时可在 `config.h` 关闭该选项。
 
@@ -76,9 +94,20 @@ v0.2.0 移除了 `subscriber_t.last_payload`。此前通过订阅句柄轮询载
 在 STM32F103ZE、72 MHz、ARMCC 5 的单订阅者台架中，多文件 `-O2` 基线平均为 **449.778 周期**，`all_static_inline` 发行构建平均为 **274.250 周期（3.809 µs）**，累计降低 **39.03%**。裸机标志位轮询平均为 **74.000 周期（1.028 µs）**。这是 ISR 发布或置标志位到 GPIO 写入的端到端延迟，包含主循环等待，采样分布对 TIM2 中断相对于队列检查的进入时机较为敏感。 [基准报告与原始样本 CSV](../test/benchmark/isr-to-gpio-latency/isr-to-gpio-latency.md)
 
 将[框架版](../test/benchmark/isr-to-gpio-latency/testbench/tb_benchmark.c)和[裸机版](../test/benchmark/isr-to-gpio-latency/testbench/tb_without_framework.c)分别作为台架工程的入口构建。
-框架版使用板级 `SysTick_Handler()`，裸机版在自己的入口文件内提供该处理函数。
+框架版启用 `SYS_1MS_WAKEUP` 时使用板级 `SysTick_Handler()`，裸机版在自己的入口文件内提供该处理函数。
 
-[RFC](rfc/RCF%5Bbefore%20v0.3.0%5D.md) 中的单项发布与分发周期、同配置的 RAM / Flash 对比，以及积压时的前插延迟留待后续基准覆盖。
+[RFC](rfc/RCF%5Bbefore%20v0.3.0%5D.md) 中的单项发布与分发周期、v0.2.2 和 v0.3.0 的同配置 RAM / Flash 对比，以及积压时的前插延迟留待后续基准覆盖。
+
+## STM32F103ZE 内存占用
+
+在 STM32F103ZE 上用 ARMCC 5 编译，事件队列、订阅表和 Idle 表各为 8 槽时，
+两张表改为静态后，框架常驻 RAM 从 **199 B** 降到 **69 B**，节省 **130 B（65.33%）**。
+动态版的 130 B 来自订阅表 96 B、Idle 表 32 B 和两个 1 B 计数。
+静态版保留 68 B 事件队列和 1 B Idle 读取游标，两张表合计占 128 B Flash。
+
+事件队列保持 8 槽时，静态订阅表和 Idle 表各从 8 槽缩至 1 槽，框架常驻 RAM
+仍为 **69 B**，表本体的 Flash 从 128 B 降至 16 B。框架常驻 RAM 按框架数据符号统计，
+测试台架的采样数组和预留栈计入整机 RAM。 [内存占用报告与三份链接 map](../test/benchmark/stm32f103-memory/memory-usage.md)
 
 ## 未实现项与设计范围
 
@@ -88,7 +117,7 @@ v0.2.0 移除了 `subscriber_t.last_payload`。此前通过订阅句柄轮询载
 
 ## 补充
 
-- **启动顺序与注册。** 调用一次 `Framework_init()`，完成所需的初始注册并检查返回值，再启用会发布事件的中断源。后续注册或删除由主循环在单步调用之间执行。重复注册会占用多个槽，同一个回调可能执行多次。 [框架初始化](../core/framework.c#L10) · [订阅注册](../core/framework.c#L35)
+- **启动顺序与注册。** 调用一次 `Framework_init()`，完成所需的动态注册并检查返回值，再启用会发布事件的中断源。动态表的后续增删由主循环在单步调用之间执行。重复注册会占用多个槽，同一个回调可能执行多次。 [框架初始化](../core/framework.c#L10) · [订阅注册](../core/framework.c#L35)
 
 - **发布与消费。** 应用、回调和普通可屏蔽 ISR 可以通过 `Event_publish()` 或 `Event_pushfront()` 入队。由同一执行上下文运行 `Framework_loop()` 或调用 `Framework_Step()`。应用和 ISR 应避免直接调用 `Queue_pop()`、`dispatcher()` 或全局队列底层的 `ringbuf_*()`，以免取走待分发事件、递归分发或绕过临界区。NMI 与 HardFault 不在 `PRIMASK` 的保护范围内。临界区进入与退出应成对使用，并恢复各次调用自己的保存值。 [队列访问](../core/queue.c#L20) · [单步处理](../core/framework.c#L22) · [临界区](../port/cortex_m3/porting.h#L4)
 

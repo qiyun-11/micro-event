@@ -19,10 +19,11 @@ This release focuses on ISR-to-GPIO latency. On an STM32F103ZE at 72 MHz with AR
 
 ```powershell
 .\build_test.bat
-.\build\test_v0.2.2.exe
+.\build\test_v0.3.0.exe
+.\build\test_static_pool.exe
 ```
 
-The executable runs all 11 regression cases. To run one case, use `.\build\test_v0.2.2.exe test_pushfront`. [Test source](test/test_v0.2.2.c)
+The executable runs all 11 regression cases. To run one case, use `.\build\test_v0.3.0.exe test_pushfront`. `test_static_pool.exe` uses its own configuration and checks static subscriber dispatch and idle polling. Keep the project `config.h` in dynamic mode when building both test targets. [Test source](test/test_v0.3.0.c) · [Static pool test](test/test_static_pool.c)
 
 **Integrate the STM32F1 single header.** Add `micro_event.h`, `config.h`, and the STM32F1 device headers to your include path. In one C source file, define the implementation macro before including the header.
 
@@ -31,9 +32,60 @@ The executable runs all 11 regression cases. To run one case, use `.\build\test_
 #include "micro_event.h"
 ```
 
-Other source files can include `micro_event.h` directly. This target compiles the implementation above together with the application and its board support. Set up the device macro and startup code as usual. The default `config.h` enables `SYS_1MS_WAKEUP`, which requires an application `SysTick_Handler()`. Disable that option if the application manages SysTick.
+Other source files can include `micro_event.h` directly. This target compiles the implementation above together with the application and its board support. Set up the device macro and startup code as usual. If you enable `SYS_1MS_WAKEUP` in `config.h`, provide an application `SysTick_Handler()`. Leave it disabled if the application configures SysTick itself.
 
-For a multi-file build, compile the `.c` files from `core/`, `include/`, and the target port. Add the project root and those directories to your include path, then include `framework.h`. With either build, call `Framework_init()` once, register subscribers, and run `Framework_loop()` or call `Framework_Step()` from your main loop. Ordinary maskable ISRs can publish through `Event_publish()` or `Event_pushfront()`. [Architecture](docs/architecture_en.md)
+For a multi-file build, compile the `.c` files from `core/`, `include/`, and the target port. Add the project root and those directories to your include path, then include `framework.h`. With either build, call `Framework_init()` once. In dynamic mode, register subscribers before running `Framework_loop()` or calling `Framework_Step()` from your main loop. Ordinary maskable ISRs can publish through `Event_publish()` or `Event_pushfront()`. [Architecture](docs/architecture_en.md)
+
+### Static subscriber and Idle tables
+
+Enable either option independently in `config.h`. A static table uses every
+configured slot in array order. Set the slot count to match the table. The
+following settings configure one subscriber and one Idle hook.
+
+```c
+#define USE_CONST_SUB_POOL
+#define USE_CONST_IDLE_POOL
+#define MAX_SUBSCRIBERS 1
+#define MAX_IDLE_EVENTS 1
+```
+
+Define the selected tables once in an application C file. Give them external
+linkage by using `const` without `static`. Use the same `config.h` for all
+framework and application files.
+
+```c
+#include <stddef.h>
+#include "micro_event.h"  /* Use "framework.h" in a multi-file build. */
+
+static void on_event(const event_t *evt, void *context)
+{
+    (void)evt;
+    (void)context;
+}
+
+static void on_idle(void)
+{
+}
+
+const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
+    {.subscribe_evt = NORMAL_EVT_0, .handler = on_event, .priv = NULL, .id = 0},
+};
+
+const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
+```
+
+In this example, call `Framework_init()` once and run `Framework_Step()` from the
+main loop or enter `Framework_loop()`. With `USE_CONST_SUB_POOL` enabled,
+`Subscriber_publish()` and `Subscriber_logout()` are unavailable. With
+`USE_CONST_IDLE_POOL` enabled, `Framework_idle_add()` and `Framework_idle_del()`
+are unavailable. To use static Idle mode without a callback, keep
+`MAX_IDLE_EVENTS` at 1 and initialize the table with `{NULL}`. The framework
+skips null callbacks.
+
+With 8 event slots, 8 subscriber slots, and 8 Idle slots on the STM32F103ZE,
+enabling both static tables reduced **framework RAM from 199 B to 69 B**,
+saving **130 B (65.33%)**. The two tables occupy 128 B of Flash.
+[STM32F103ZE RAM and Flash measurements](test/benchmark/stm32f103-memory/memory-usage.md)
 
 ## What is this?
 
@@ -47,7 +99,7 @@ A minimal bare-metal event framework for resource-constrained MCUs. It adds asyn
 
 The framework uses a global ring buffer as its event queue. The dispatcher takes events from the queue, finds matching subscribers in the subscriber table, and runs their callbacks.
 
-When the event queue is empty, the main loop runs one registered idle hook per step, advancing in registration order. Idle hooks can handle lightweight background work or put the CPU to sleep.
+When the event queue is empty, the main loop checks one idle slot per step. It follows registration order for a dynamic table and array order for a static table. Idle hooks can handle lightweight background work or put the CPU to sleep.
 
 ## API stability
 
@@ -91,10 +143,11 @@ I posted this shit on github.
 
 ```powershell
 .\build_test.bat
-.\build\test_v0.2.2.exe
+.\build\test_v0.3.0.exe
+.\build\test_static_pool.exe
 ```
 
-程序会运行 11 项测试并汇总结果。单跑前插用例时，执行 `.\build\test_v0.2.2.exe test_pushfront`。 [测试源码](test/test_v0.2.2.c)
+程序会运行 11 项测试并汇总结果。单跑前插用例时，执行 `.\build\test_v0.3.0.exe test_pushfront`。 `test_static_pool.exe` 使用独立配置，验证静态订阅分发和 Idle 轮询。一起构建两个测试目标时，项目的 `config.h` 使用动态模式。 [测试源码](test/test_v0.3.0.c) · [静态表测试](test/test_static_pool.c)
 
 **接入 STM32F1 单头文件。** 将 `micro_event.h`、`config.h` 和 STM32F1 设备头文件放入头文件搜索路径，并在一个 C 源文件中先定义实现宏。
 
@@ -103,9 +156,55 @@ I posted this shit on github.
 #include "micro_event.h"
 ```
 
-其他源文件可以直接包含 `micro_event.h`。该构建目标使用上述实现单元、应用源码和板级支持文件。按台架要求配置设备宏和启动文件。默认 `config.h` 启用了 `SYS_1MS_WAKEUP`，应用需提供 `SysTick_Handler()`。应用接管 SysTick 时可关闭该选项。
+其他源文件可以直接包含 `micro_event.h`。该构建目标使用上述实现单元、应用源码和板级支持文件。按台架要求配置设备宏和启动文件。在 `config.h` 开启 `SYS_1MS_WAKEUP` 时，应用需提供 `SysTick_Handler()`。如果应用自行配置 SysTick，保持该选项关闭。
 
-多文件构建则将 `core/`、`include/` 和目标 Port 目录下的 `.c` 文件加入工程，把项目根目录和这几个目录加入头文件搜索路径，再包含 `framework.h`。两种构建都在启动时调用一次 `Framework_init()`，注册订阅者，再进入 `Framework_loop()`，也可以在自己的主循环里调用 `Framework_Step()`。普通可屏蔽中断可用 `Event_publish()` 或 `Event_pushfront()`。 [架构文档](docs/architecture.md)
+多文件构建则将 `core/`、`include/` 和目标 Port 目录下的 `.c` 文件加入工程，把项目根目录和这几个目录加入头文件搜索路径，再包含 `framework.h`。两种构建都在启动时调用一次 `Framework_init()`。动态模式下先注册订阅者，再进入 `Framework_loop()`，也可以在自己的主循环里调用 `Framework_Step()`。普通可屏蔽中断可用 `Event_publish()` 或 `Event_pushfront()`。 [架构文档](docs/architecture.md)
+
+#### 静态订阅表与 Idle 表
+
+在 `config.h` 中可以独立开启下面两个选项。静态表按数组下标顺序访问配置的每个槽，
+槽数应与应用定义的表匹配。下面配置一个订阅者和一个 Idle 回调。
+
+```c
+#define USE_CONST_SUB_POOL
+#define USE_CONST_IDLE_POOL
+#define MAX_SUBSCRIBERS 1
+#define MAX_IDLE_EVENTS 1
+```
+
+在应用的一个 C 源文件中定义所选的表。定义要带 `const`，使用外部链接，所以省略 `static`。
+应用和框架的所有源文件使用同一份 `config.h`。
+
+```c
+#include <stddef.h>
+#include "micro_event.h"  /* 多文件构建使用 "framework.h"。 */
+
+static void on_event(const event_t *evt, void *context)
+{
+    (void)evt;
+    (void)context;
+}
+
+static void on_idle(void)
+{
+}
+
+const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
+    {.subscribe_evt = NORMAL_EVT_0, .handler = on_event, .priv = NULL, .id = 0},
+};
+
+const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
+```
+
+这个例子在启动时调用一次 `Framework_init()`，随后在主循环里调用 `Framework_Step()`，
+或直接进入 `Framework_loop()`。开启 `USE_CONST_SUB_POOL` 后，
+`Subscriber_publish()` 和 `Subscriber_logout()` 不可用。开启 `USE_CONST_IDLE_POOL` 后，
+`Framework_idle_add()` 和 `Framework_idle_del()` 不可用。如果使用静态 Idle 模式但没有回调，
+将 `MAX_IDLE_EVENTS` 设为 1，并用 `{NULL}` 初始化 Idle 表。框架会跳过空回调。
+
+在 STM32F103ZE 上，事件队列、订阅表和 Idle 表各为 8 槽时，开启两张静态表使
+**框架常驻 RAM 从 199 B 降到 69 B**，节省 **130 B（65.33%）**。两张表占用 128 B Flash。
+[STM32F103ZE RAM 和 Flash 实测](test/benchmark/stm32f103-memory/memory-usage.md)
 
 ### 这是什么项目？
 - 面向资源受限 MCU 的极简裸机事件驱动框架，旨在以极低的 RAM、Flash 和运行时开销，为传统 Super Loop 提供异步事件处理能力。
@@ -119,7 +218,7 @@ IDLE_POOL：存放长期注册的空闲回调，独立于事件系统。
 
 - Dispatcher 从队列中取出 Event，通过 Subscriber Table 查找对应的订阅者，并执行其回调函数。
 
-- 框架用独立的 `IDLE_POOL` 存放常驻空闲回调。事件队列为空时，每次单步按注册顺序运行一个回调，用于后台处理或休眠。
+- 框架用独立的 `IDLE_POOL` 存放常驻空闲回调。事件队列为空时，每次单步检查一个 Idle 槽。动态表按注册顺序轮询，静态表按数组顺序轮询，回调可用于后台处理或休眠。
 
 ### API 稳定性
 

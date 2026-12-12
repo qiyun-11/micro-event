@@ -4,6 +4,9 @@
 #ifndef EVENTS_CONFIG_H
 #define EVENTS_CONFIG_H
 
+//#define USE_CONST_SUB_POOL
+//#define USE_CONST_IDLE_POOL
+
 #define MAX_IDLE_EVENTS 8
 #define MAX_EVENTS 8
 #define MAX_SUBSCRIBERS 8
@@ -12,7 +15,7 @@
 #define DEBUG
 #endif
 
-#if 1
+#if 0
 #define SYS_1MS_WAKEUP
 #endif
 

@@ -34,25 +34,33 @@ set(framework_sources
     include/queue_ringbuf.c
 )
 
-add_executable(micro_events_test test/test_v0.2.2.c ${framework_sources})
-set_target_properties(micro_events_test PROPERTIES OUTPUT_NAME "test_v0.2.2")
-# Exercise the test wakeup hook even when the project config disables it.
-target_compile_definitions(micro_events_test PRIVATE SYS_1MS_WAKEUP=)
+# The core includes config.h, so copy the static test configuration under that name.
+set(static_config_dir "${CMAKE_CURRENT_BINARY_DIR}/static_pool_config")
+configure_file(test/staticpool_config.h "${static_config_dir}/config.h" COPYONLY)
 
-target_include_directories(micro_events_test PRIVATE
-    "${host_port_dir}"
-    "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-)
-set_target_properties(micro_events_test PROPERTIES
-    C_STANDARD 11
-    C_STANDARD_REQUIRED YES
-    C_EXTENSIONS NO
-)
-if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
-    target_compile_options(micro_events_test PRIVATE -Wall -Wextra)
-endif()
+add_executable(micro_events_test test/test_v0.3.0.c ${framework_sources})
+set_target_properties(micro_events_test PROPERTIES OUTPUT_NAME "test_v0.3.0")
+add_executable(test_static_pool test/test_static_pool.c ${framework_sources})
+target_include_directories(test_static_pool PRIVATE "${static_config_dir}")
+
+foreach(host_test IN ITEMS micro_events_test test_static_pool)
+    # Exercise the test wakeup hook even when the project config disables it.
+    target_compile_definitions(${host_test} PRIVATE SYS_1MS_WAKEUP=)
+    target_include_directories(${host_test} PRIVATE
+        "${host_port_dir}"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/core"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    set_target_properties(${host_test} PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED YES
+        C_EXTENSIONS NO
+    )
+    if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+        target_compile_options(${host_test} PRIVATE -Wall -Wextra)
+    endif()
+endforeach()
 
 enable_testing()
 foreach(test_case IN ITEMS
@@ -71,3 +79,6 @@ foreach(test_case IN ITEMS
     add_test(NAME ${test_case} COMMAND micro_events_test ${test_case})
     set_tests_properties(${test_case} PROPERTIES TIMEOUT 10 SKIP_RETURN_CODE 77)
 endforeach()
+
+add_test(NAME static_pools COMMAND test_static_pool)
+set_tests_properties(static_pools PROPERTIES TIMEOUT 10)

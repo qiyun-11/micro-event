@@ -33,6 +33,8 @@ SOFTWARE.
 #ifndef MICRO_EVENT_SINGLE_HEADER_H
 #define MICRO_EVENT_SINGLE_HEADER_H
 
+#include "config.h"
+
 /* core/event.h */
 /**
  * @brief event事件定义，publish发布函数（发布不等于注册，还没有入队）
@@ -66,6 +68,7 @@ typedef struct event{
 /* core/subscriber.h */
 #ifndef FRAMEWORK_SUBSCRIBER_H
 #define FRAMEWORK_SUBSCRIBER_H
+
 #include <stdint.h>
 
 typedef void (*Subscriber_Handler_fn)(const event_t *evt, void *context);
@@ -76,6 +79,10 @@ typedef struct subscriber{
     void* priv;           /* 注册时传入的上下文 */
 }subscriber_t;
 
+#ifdef USE_CONST_SUB_POOL
+extern const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS];
+#endif
+
 #endif
 
 /* core/queue.h */
@@ -84,8 +91,14 @@ typedef struct subscriber{
  */
 #ifndef FRAMEWORK_QUEUE_H
 #define FRAMEWORK_QUEUE_H
+
 #include <stdint.h>
+
 typedef void (*IDLE_fn)(void);
+
+#ifdef USE_CONST_IDLE_POOL
+extern const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS];
+#endif
 
 #endif
 
@@ -98,21 +111,25 @@ void Framework_loop(void);
 void Framework_Step(void);
 event_t Event_publish(eventType_t type,void* priv);
 event_t Event_pushfront(eventType_t type,void* priv);
+
+#ifndef USE_CONST_SUB_POOL
 event_t Subscriber_publish(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
                             void* context,uint8_t id);
 uint8_t Subscriber_logout(uint8_t id);
+#endif
 
+#ifndef USE_CONST_IDLE_POOL
 event_t Framework_idle_add(IDLE_fn fn);
 uint8_t Framework_idle_del(IDLE_fn fn);
+#endif
+
 #endif
 
 #endif /* MICRO_EVENT_SINGLE_HEADER_H */
 
 #if defined(MICRO_EVENT_IMPLEMENTATION) && !defined(MICRO_EVENT_IMPLEMENTATION_INCLUDED)
 #define MICRO_EVENT_IMPLEMENTATION_INCLUDED
-
-#include "config.h"
 
 /* Internal functions from the public type headers. */
 static inline event_t event_make(eventType_t tyoe,void* priv){
@@ -121,34 +138,6 @@ static inline event_t event_make(eventType_t tyoe,void* priv){
     evt.priv = priv;
     return evt;
 }
-
-static inline void subseriber_pool_init(void);
-
-static inline subscriber_t subscriber_make(eventType_t subscribe_evt,
-                            Subscriber_Handler_fn handler,
-                            void* context,uint8_t id);
-
-static inline event_t Subscriber_add(subscriber_t* subscriber);
-
-static inline uint8_t Subscriber_get_count(void);
-
-static inline const subscriber_t *Subscriber_get_from_start(uint8_t index);
-
-static inline uint8_t Subscriber_del(uint8_t id);
-
-static inline void Queue_init(void);
-
-static inline event_t Queue_push(event_t evt);
-
-static inline event_t Queue_pushfront(event_t evt);
-
-static inline event_t Queue_pop(void);
-
-static inline event_t Queue_idle_add(IDLE_fn fn);
-
-static inline IDLE_fn Queue_idle_get(void);
-
-static inline uint8_t Queue_idle_del(IDLE_fn fn);
 
 /* include/queue_ringbuf.h */
 /**
@@ -271,6 +260,8 @@ static inline event_t ringbuf_pushfront(ring_buffer_t* me,event_t evt){
 /* core/subscriber.c */
 #include <stddef.h>
 #include <stdint.h>
+
+#ifndef USE_CONST_SUB_POOL
 static uint8_t subscriber_pool_idx=0;
 static subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
 
@@ -283,6 +274,7 @@ static inline void subseriber_pool_init(void){
     for(uint8_t i=0;i<MAX_SUBSCRIBERS;i++) subscriber_pool[i]=initial;
     subscriber_pool_idx=0;
 }
+#endif
 
 static inline subscriber_t subscriber_make(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
@@ -296,6 +288,8 @@ static inline subscriber_t subscriber_make(eventType_t subscribe_evt,
     };
     return sub;
 }
+
+#ifndef USE_CONST_SUB_POOL
 /**
  * @brief 如成功，返回的event.priv是subscriber的句柄指针
  */
@@ -317,15 +311,6 @@ static inline event_t Subscriber_add(subscriber_t* subscriber){
     return err;
 }
 
-static inline uint8_t Subscriber_get_count(void){
-    return subscriber_pool_idx;
-}
-static inline const subscriber_t *Subscriber_get_from_start(uint8_t index){
-    //if(index >= subscriber_pool_idx){
-    //    return NULL;
-    //}
-    return &subscriber_pool[index];
-}
 /**
  *  @brief sub删除，返回已删除个数
  */
@@ -354,21 +339,50 @@ static inline uint8_t Subscriber_del(uint8_t id){
     subscriber_pool_idx = write;
     return removed;
 }
+#endif
+
+static inline uint8_t Subscriber_get_count(void){
+#ifndef USE_CONST_SUB_POOL
+    return subscriber_pool_idx;
+#endif
+
+#ifdef USE_CONST_SUB_POOL
+    return MAX_SUBSCRIBERS;
+#endif
+}
+static inline const subscriber_t *Subscriber_get_from_start(uint8_t index){
+    //if(index >= subscriber_pool_idx){
+    //    return NULL;
+    //}
+#ifndef USE_CONST_SUB_POOL
+    return &subscriber_pool[index];
+#endif
+
+#ifdef USE_CONST_SUB_POOL
+    return &subscriber_pool_const[index];
+#endif
+}
 
 /* core/queue.c */
 #include <stddef.h>
+
+#ifndef USE_CONST_IDLE_POOL
 static uint8_t IDLE_queue_idx=0;
-static uint8_t IDLE_queue_read_idx=0;
 static IDLE_fn IDLE_queue[MAX_IDLE_EVENTS];
+#endif
+
+static uint8_t IDLE_queue_read_idx=0;
 static ring_buffer_t evt_buf;
 
 static inline void Queue_init(void){
     Queue_ringbuf_init(&evt_buf);
-    IDLE_queue_idx=0;
     IDLE_queue_read_idx=0;
+#ifndef USE_CONST_IDLE_POOL
+    IDLE_queue_idx=0;
     for (size_t i = 0; i < MAX_IDLE_EVENTS; ++i) {
         IDLE_queue[i] = NULL;
     }
+#endif
 }
 
 static inline event_t Queue_push(event_t evt){
@@ -387,6 +401,22 @@ static inline event_t Queue_pop(void){
     return res;
 }
 
+static inline IDLE_fn Queue_idle_get(void){
+#ifndef USE_CONST_IDLE_POOL
+    if (IDLE_queue_idx == 0) {
+        return NULL;
+    }
+    IDLE_fn cb = IDLE_queue[IDLE_queue_read_idx++];
+    IDLE_queue_read_idx %= IDLE_queue_idx;
+#endif
+#ifdef USE_CONST_IDLE_POOL
+    IDLE_fn cb = IDLE_queue_const[IDLE_queue_read_idx++];
+    IDLE_queue_read_idx %= MAX_IDLE_EVENTS;
+#endif
+    return cb;
+}
+
+#ifndef USE_CONST_IDLE_POOL
 static inline event_t Queue_idle_add(IDLE_fn fn){
     event_t err = {0};
     if(fn == NULL){
@@ -403,15 +433,6 @@ static inline event_t Queue_idle_add(IDLE_fn fn){
     IDLE_queue[IDLE_queue_idx] = fn;
     IDLE_queue_idx += 1;
     return err;
-}
-
-static inline IDLE_fn Queue_idle_get(void){
-    if (IDLE_queue_idx == 0) {
-        return NULL;
-    }
-    IDLE_fn cb = IDLE_queue[IDLE_queue_read_idx++];
-    IDLE_queue_read_idx %= IDLE_queue_idx;
-    return cb;
 }
 
 static inline uint8_t Queue_idle_del(IDLE_fn fn){
@@ -438,7 +459,7 @@ static inline uint8_t Queue_idle_del(IDLE_fn fn){
     IDLE_queue_read_idx = next < write ? next : 0;
     return removed;
 }
-
+#endif
 static inline event_t Queue_pushfront(event_t evt){
     if (evt.event_type == RINGBUF_EMPTY){
         return event_make(EVENT_ERR, NULL);
@@ -467,10 +488,11 @@ static inline void dispatcher(event_t* evt){
 
 /* core/framework.c */
 #include <stddef.h>
-#ifdef SYS_1MS_WAKEUP
-#endif
 void Framework_init(void){
+
+#ifndef USE_CONST_SUB_POOL
     subseriber_pool_init();
+#endif
     Queue_init();
     #ifdef SYS_1MS_WAKEUP
     Port_1ms_wakeup_config();
@@ -494,6 +516,7 @@ event_t Event_publish(eventType_t type,void* priv){
     event_t evt = event_make(type,priv);
     return(Queue_push(evt));
 }
+#ifndef USE_CONST_SUB_POOL
 event_t Subscriber_publish(eventType_t subscribe_evt,
                             Subscriber_Handler_fn handler,
                             void* context,uint8_t id)
@@ -504,7 +527,9 @@ event_t Subscriber_publish(eventType_t subscribe_evt,
 uint8_t Subscriber_logout(uint8_t id){
     return Subscriber_del(id);
 }
+#endif
 
+#ifndef USE_CONST_IDLE_POOL
 event_t Framework_idle_add(IDLE_fn fn){
     return Queue_idle_add(fn);
 }
@@ -512,6 +537,7 @@ event_t Framework_idle_add(IDLE_fn fn){
 uint8_t Framework_idle_del(IDLE_fn fn){
     return Queue_idle_del(fn);
 }
+#endif
 
 event_t Event_pushfront(eventType_t type,void* priv){
     event_t evt = event_make(type,priv);
