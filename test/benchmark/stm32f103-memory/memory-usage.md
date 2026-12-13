@@ -2,6 +2,11 @@
 
 ## English
 
+These maps capture the v0.3.2 layout. The 68 B queue below included a 1 B
+`size` field. In v0.4.0, `MAX_EVENTS` supplies the capacity at compile time.
+Structure padding can absorb the byte on STM32F1. The [ATtiny13A report](../ATtiny13a-memory/memory-usage.md)
+shows the three remaining queue fields on AVR.
+
 The benchmark used the STM32F103ZE single-header build at 72 MHz, ARM Compiler
 5.06 update 7, `-O2 -Otime`, and MicroLIB. The three builds use the same board
 support and linker layout, with SysTick disabled. The numbers in each
@@ -38,6 +43,10 @@ sums the framework's data symbols. Image Flash is the linker's `Total ROM Size`
 (code + RO data + initialized RW data).
 
 ## 中文
+
+以下 MAP 记录 v0.3.2 的布局，68 B 队列中包含 1 B 的 `size` 字段。
+v0.4.0 直接使用编译期常量 `MAX_EVENTS`，STM32F1 上的结构体对齐可能抵消这一字节的节省。
+[ATtiny13A 报告](../ATtiny13a-memory/memory-usage.md) 展示了 AVR 上保留三个队列字段后的布局。
 
 台架使用 72 MHz 的 STM32F103ZE、ARM Compiler 5.06 update 7、`-O2 -Otime`、
 MicroLIB 和框架单头文件。三个构建使用同一套板级代码和链接布局，均关闭 SysTick。

@@ -14,7 +14,7 @@ typedef struct subscriber{
 }subscriber_t;
 
 #ifdef USE_CONST_SUB_POOL
-extern const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS];
+extern PLATFORM_CONST_SUB subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS];
 #endif
 
 subscriber_t subscriber_make(eventType_t subscribe_evt,
@@ -26,6 +26,6 @@ event_t Subscriber_add(subscriber_t* subscriber);
 uint8_t Subscriber_del(uint8_t id);
 #endif     
 uint8_t Subscriber_get_count(void);
-const subscriber_t *Subscriber_get_from_start(uint8_t index);
+PLATFORM_CONST_SUB subscriber_t *Subscriber_get_from_start(uint8_t index);
 
 #endif

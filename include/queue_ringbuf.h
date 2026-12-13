@@ -11,7 +11,7 @@ typedef struct{
     uint8_t head;       // 读指针（头部）
     uint8_t tail;       // 写指针（尾部）
     uint8_t count;      // 事件个数
-    uint8_t size;       // 缓冲区总大小
+    //uint8_t size;       // 缓冲区总大小
 } ring_buffer_t;
 
 void Queue_ringbuf_init(ring_buffer_t* me);

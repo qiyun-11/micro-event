@@ -11,6 +11,7 @@
 *.ilk
 *.map
 !/test/benchmark/stm32f103-memory/*.map
+!/test/benchmark/ATtiny13a-memory/firmware.map
 *.exp
 
 # Precompiled Headers

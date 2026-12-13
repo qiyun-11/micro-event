@@ -2,7 +2,8 @@
 
 ## English
 
-The benchmark ran on an STM32F103ZE at 72 MHz with ARMCC 5.06 update 7.
+The STM32F103ZE ran at 72 MHz. The first two tables cover ARMCC 5.06 update 7
+(AC5). The final table compares two Arm Compiler 6.16 (AC6) builds.
 TIM2 triggered every 10 ms, and each run recorded 1,000 samples with a polling
 main loop. The framework runs used one subscriber. DWT counted cycles from
 just before the ISR called `Event_publish()` to just after the subscriber's
@@ -68,9 +69,51 @@ run averaged **286.130 cycles (3.974 µs)**, **7.409 cycles (0.103 µs)** higher
 These measurements cover the end-to-end latency of the two builds, which used
 different table capacities. The interval includes the wait for the polling loop.
 
+### AC6 static tables and bare-metal polling with SysTick disabled
+
+With `-O3` and link-time optimization (LTO), micro-event averaged **82.500 cycles**
+and bare-metal polling averaged **38.505 cycles**. The framework added
+**43.995 cycles (0.611 µs at 72 MHz)** on average in these runs. The gap
+includes differences in how long each main loop took to detect pending work.
+
+TIM2 fired every 10 ms. Each run recorded 1,000 samples with SysTick
+disabled. The static build used eight event slots, one subscriber and one
+null Idle entry. In the bare-metal build, the ISR set a `volatile` flag. The
+main loop read the timestamp and cleared the flag in a critical section.
+DWT measured from just before publishing the event or setting the flag
+to just after the GPIO write. Both builds stored samples in a `volatile` array.
+
+| Build | Mean (cycles) | Best | Worst | Median | P95 | Mean (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Static tables (8/1/1)](cycles_ac6_o3_static.csv) | 82.500 | 82 | 83 | 82.5 | 83 | 1.146 |
+| [Bare-metal flag polling](cycles_ac6_o3_without_framework.csv) | 38.505 | 38 | 44 | 38.5 | 39 | 0.535 |
+
+**Reproducing the AC6 setup.** The checked-in [framework example](testbench/tb_benchmark.c) uses dynamic registration. For this run, set `MAX_EVENTS`, `MAX_SUBSCRIBERS` and `MAX_IDLE_EVENTS` to 8, 1 and 1, enable both static table options and leave `SYS_1MS_WAKEUP` undefined. Remove the `Subscriber_publish()` call, declare `time` as `static volatile uint32_t time[1000]` and define these tables at file scope after `sub_handler`.
+
+```c
+PLATFORM_CONST_SUB subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
+    {.subscribe_evt = NORMAL_EVT_0, .handler = sub_handler}
+};
+PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {NULL};
+```
+
+Build the [polling example](testbench/tb_without_framework.c) separately, omitting its `SysTick_Config()` block. The two CSV files record the measured builds. Timing may change with code layout and interrupt phase.
+
+The static build alternated between 83 and 82 cycles, 500 times each.
+The first bare-metal sample took 44 cycles and is included in all statistics.
+The remaining 999 samples alternated between 38 cycles (500 samples) and
+39 cycles (499 samples).
+
+Mean latency for the static build fell from **286.130 cycles** with AC5 to
+**82.500 cycles** with AC6, a reduction of **203.630 cycles (71.17%)**.
+In the AC6 disassembly, `Event_publish()` was inlined
+into `TIM2_IRQHandler()`, and `Framework_Step()`, dispatch and the subscriber
+callback were inlined into `main()`. Compiler settings and interrupt timing also affect this comparison.
+
 ## 中文
 
-测试在主频为 72 MHz 的 STM32F103ZE 上运行，使用 ARMCC 5.06 update 7 编译。
+测试平台为主频 72 MHz 的 STM32F103ZE。前两张表记录 ARMCC 5.06 update 7（AC5）的结果，
+最后一张表对比用 Arm Compiler 6.16（AC6）编译的两个版本。
 TIM2 每 10 ms 触发一次，主循环持续轮询，每轮采集 1,000 个样本。框架版使用一个订阅者，
 DWT 从 ISR 调用 `Event_publish()` 前计时，到订阅回调写入 GPIO 后结束。裸机版沿用相同的
 TIM2、SysTick、LED 和 DWT 配置，从 ISR 置标志位前计时，到主循环翻转 LED 后结束。
@@ -122,3 +165,38 @@ TIM2、SysTick、LED 和 DWT 配置，从 ISR 置标志位前计时，到主循�
 **278.721 周期（72 MHz 下为 3.871 µs）**。静态表这轮平均为 **286.130 周期（3.974 µs）**，
 多 **7.409 周期（0.103 µs）**。这组数据比较的是表容量不同的两种构建的端到端延迟，
 计时包含主循环轮询等待。
+
+### AC6 关闭 SysTick 后的静态表与裸机轮询对比
+
+两版均使用 `-O3` 和链接时优化（LTO）。micro-event 平均延迟为 **82.500 周期**，
+裸机轮询为 **38.505 周期**，相差 **43.995 周期（72 MHz 下为 0.611 µs）**。
+主循环要等到下一次轮询才能发现事件或标志位，这段等待时间也会影响差值。
+
+两轮都关闭 SysTick，TIM2 每 10 ms 触发一次，各记录 1,000 个样本。静态表版使用 8 个事件槽、
+1 个订阅者和 1 个空 Idle 表项。裸机版由 ISR 设置 `volatile` 标志位，主循环在临界区内
+读取起始时间戳并清除标志位。DWT 从发布事件或设置标志位前开始计时，到写入 GPIO 后结束。
+两版均用 `volatile` 数组保存样本。
+
+| 构建 | 平均（周期） | 最短 | 最长 | 中位数 | P95 | 平均（µs） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [静态表（8/1/1）](cycles_ac6_o3_static.csv) | 82.500 | 82 | 83 | 82.5 | 83 | 1.146 |
+| [裸机标志位轮询](cycles_ac6_o3_without_framework.csv) | 38.505 | 38 | 44 | 38.5 | 39 | 0.535 |
+
+**复现 AC6 配置。** 仓库的[框架示例](testbench/tb_benchmark.c) 使用动态注册。复测时把 `MAX_EVENTS`、`MAX_SUBSCRIBERS`、`MAX_IDLE_EVENTS` 分别设为 8、1、1，开启两张静态表，保持 `SYS_1MS_WAKEUP` 未定义。移除 `Subscriber_publish()` 调用，将采样数组声明为 `static volatile uint32_t time[1000]`，在 `sub_handler` 定义之后、函数体外加入以下两张表。
+
+```c
+PLATFORM_CONST_SUB subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
+    {.subscribe_evt = NORMAL_EVT_0, .handler = sub_handler}
+};
+PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {NULL};
+```
+
+[裸机示例](testbench/tb_without_framework.c) 单独编译，去掉调用 `SysTick_Config()` 的配置块。两份 CSV 对应当时的实测固件，重新构建时，代码布局和中断相位可能影响延迟。
+
+静态表版的样本按 83、82 周期交替，各 500 次。裸机版首个样本为 44 周期，已计入全部统计。
+其余 999 个样本按 38、39 周期交替，分别出现 500 次和 499 次。
+
+静态表版的平均延迟从 AC5 的 **286.130 周期** 降至 AC6 的 **82.500 周期**，
+减少了 **203.630 周期（71.17%）**。
+反汇编显示，AC6 将 `Event_publish()` 内联到 `TIM2_IRQHandler()`，将 `Framework_Step()`、
+事件分发和订阅回调内联到 `main()`。两版的实测差值还受编译选项和中断进入时机影响。

@@ -4,12 +4,37 @@
 #ifndef EVENTS_CONFIG_H
 #define EVENTS_CONFIG_H
 
-//#define USE_CONST_SUB_POOL
-//#define USE_CONST_IDLE_POOL
-
 #define MAX_IDLE_EVENTS 8
 #define MAX_EVENTS 8
 #define MAX_SUBSCRIBERS 8
+
+#if 0
+#define USE_CONST_SUB_POOL
+#endif
+
+#if 0
+#define USE_CONST_IDLE_POOL
+#endif
+
+#ifndef PLATFORM_CONST
+#if defined(__AVR__) && defined(__FLASH)
+#define PLATFORM_CONST const __flash
+#else
+#define PLATFORM_CONST const
+#endif
+#endif
+
+#ifdef USE_CONST_SUB_POOL
+#define PLATFORM_CONST_SUB PLATFORM_CONST
+#else
+#define PLATFORM_CONST_SUB const
+#endif
+
+#ifdef USE_CONST_IDLE_POOL
+#define PLATFORM_CONST_IDLE PLATFORM_CONST
+#else
+#define PLATFORM_CONST_IDLE const
+#endif
 
 #if 0
 #define DEBUG

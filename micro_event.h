@@ -80,7 +80,7 @@ typedef struct subscriber{
 }subscriber_t;
 
 #ifdef USE_CONST_SUB_POOL
-extern const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS];
+extern PLATFORM_CONST_SUB subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS];
 #endif
 
 #endif
@@ -97,7 +97,7 @@ extern const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS];
 typedef void (*IDLE_fn)(void);
 
 #ifdef USE_CONST_IDLE_POOL
-extern const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS];
+extern PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS];
 #endif
 
 #endif
@@ -151,7 +151,7 @@ typedef struct{
     uint8_t head;       // 读指针（头部）
     uint8_t tail;       // 写指针（尾部）
     uint8_t count;      // 事件个数
-    uint8_t size;       // 缓冲区总大小
+    //uint8_t size;       // 缓冲区总大小
 } ring_buffer_t;
 
 static inline void Queue_ringbuf_init(ring_buffer_t* me);
@@ -199,7 +199,6 @@ static inline void Queue_ringbuf_init(ring_buffer_t* me){
     me->head = 0;
     me->tail = 0;
     me->count = 0;
-    me->size = MAX_EVENTS;
     memset(me->buffer, 0, sizeof(me->buffer));
 }
 
@@ -210,13 +209,13 @@ static inline event_t ringbuf_write_evt(ring_buffer_t* me,event_t evt){
         err_evt.priv = NULL;
         return err_evt;
     }
-    if(me->count >= me->size) {
+    if(me->count >= MAX_EVENTS) {
         err_evt.event_type = RINGBUF_FULL;
         err_evt.priv = NULL;
         return err_evt;
     }
     me->buffer[me->tail] = evt;
-    me->tail = (me->tail + 1) & (me->size - 1);
+    me->tail = (me->tail + 1) & (MAX_EVENTS - 1);
     me->count++;
     return err_evt;
 }
@@ -235,7 +234,7 @@ static inline event_t ringbuf_read_evt(ring_buffer_t* me){
     }
     event_t res;
     res = me->buffer[me->head];
-    me->head = (me->head + 1) & (me->size - 1);
+    me->head = (me->head + 1) & (MAX_EVENTS - 1);
     me->count--;
     return res;
 }
@@ -246,12 +245,12 @@ static inline event_t ringbuf_pushfront(ring_buffer_t* me,event_t evt){
         err.event_type = NULL_PTR_ERR;
         return err;
     }
-    if(me->count >= me->size){
+    if(me->count >= MAX_EVENTS){
         err.event_type = RINGBUF_FULL;
         return err;
     }
-    //me->head = (me->head == 0) ? (uint16_t)(me->size - 1) : (uint16_t)(me->head - 1);
-    me->head = ((me->head - 1u) & (me->size - 1u));
+    //me->head = (me->head == 0) ? (uint16_t)(MAX_EVENTS - 1) : (uint16_t)(me->head - 1);
+    me->head = ((me->head - 1u) & (MAX_EVENTS - 1u));
     me->buffer[me->head] = evt;
     me->count++;
     return err;
@@ -350,7 +349,7 @@ static inline uint8_t Subscriber_get_count(void){
     return MAX_SUBSCRIBERS;
 #endif
 }
-static inline const subscriber_t *Subscriber_get_from_start(uint8_t index){
+static inline PLATFORM_CONST_SUB subscriber_t *Subscriber_get_from_start(uint8_t index){
     //if(index >= subscriber_pool_idx){
     //    return NULL;
     //}
@@ -476,7 +475,7 @@ static inline event_t Queue_pushfront(event_t evt){
 static inline void dispatcher(event_t* evt){
     uint8_t count = Subscriber_get_count();
     for(uint8_t i=0;i<count ;++i){
-        const subscriber_t *sub = Subscriber_get_from_start(i);
+        PLATFORM_CONST_SUB subscriber_t *sub = Subscriber_get_from_start(i);
         if(evt->event_type == sub->subscribe_evt){
             if(sub->handler != NULL) {
                 sub->handler(evt, sub->priv);

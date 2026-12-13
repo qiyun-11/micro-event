@@ -11,7 +11,7 @@
 typedef void (*IDLE_fn)(void);
 
 #ifdef USE_CONST_IDLE_POOL
-extern const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS];
+extern PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS];
 #endif
 
 void Queue_init(void);

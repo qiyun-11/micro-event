@@ -39,13 +39,13 @@ static void idle_a(void) { CHECK(idle_count++ % MAX_IDLE_EVENTS == 0); }
 static void idle_b(void) { CHECK(idle_count++ % MAX_IDLE_EVENTS == 1); }
 static void idle_c(void) { CHECK(idle_count++ % MAX_IDLE_EVENTS == 2); }
 
-const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
+PLATFORM_CONST_SUB subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
     {.subscribe_evt = NORMAL_EVT_0, .handler = record_delivery, .priv = &context_a},
     {.subscribe_evt = NORMAL_EVT_1, .handler = record_delivery, .priv = &context_b},
     {.subscribe_evt = NORMAL_EVT_0, .handler = record_delivery, .priv = &context_c},
 };
 
-const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {idle_a, idle_b, idle_c};
+PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {idle_a, idle_b, idle_c};
 
 static void check_delivery(unsigned int index, eventType_t type, const void *payload,
                            const void *context)

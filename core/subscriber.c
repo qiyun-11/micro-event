@@ -92,7 +92,7 @@ uint8_t Subscriber_get_count(void){
     return MAX_SUBSCRIBERS;
 #endif
 }
-const subscriber_t *Subscriber_get_from_start(uint8_t index){
+PLATFORM_CONST_SUB subscriber_t *Subscriber_get_from_start(uint8_t index){
     //if(index >= subscriber_pool_idx){
     //    return NULL;
     //}
