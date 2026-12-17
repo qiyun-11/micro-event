@@ -5,7 +5,6 @@
 I posted this shit on github.  
 That line came to me after watching face-hh’s YouTube livestream and getting a reply from him on the absolutely unhinged issue I’d opened.
 
-<<<<<<< HEAD
 ## v0.4.0 · Classic AVR and STM32F1
 
 The [ATtiny13A example](test/benchmark/ATtiny13a-memory/main.c) fits in **556 B of Flash and 16 B of static SRAM** with four event slots, four subscribers and two Idle hooks. The estimated peak stack is 22 B, including a Timer0 interrupt during a callback. That leaves 26 B of SRAM in this build. [Memory breakdown, MAP and build commands](test/benchmark/ATtiny13a-memory/memory-usage.md)
@@ -33,9 +32,6 @@ python tools/generate_single_header.py -avr
 `-arm` (the default) writes [micro_event.h](micro_event.h) for STM32F1. `-avr` writes [micro_event_avr.h](micro_event_avr.h) for classic AVR. Append `--check` to verify the selected file without writing it, or `--output PATH` to choose a destination. The Windows wrapper `tools/run_tools.bat` accepts the same flags.
 
 ### Static subscriber and Idle tables
-=======
-### v0.3.2 Static subscriber and Idle tables
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 
 Enable either option independently in `config.h`. A static table uses every
 configured slot in array order. Set the slot count to match the table. The
@@ -48,21 +44,12 @@ following settings configure one subscriber and one Idle hook.
 #define MAX_IDLE_EVENTS 1
 ```
 
-<<<<<<< HEAD
 Define the selected tables once in an application C file. Use the qualifiers below so AVR GCC can access tables in Flash. Omit `static` for external linkage. Use the same `config.h` for all
-=======
-Define the selected tables once in an application C file. Give them external
-linkage by using `const` without `static`. Use the same `config.h` for all
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 framework and application files.
 
 ```c
 #include <stddef.h>
-<<<<<<< HEAD
 #include "micro_event.h"  /* AVR: "micro_event_avr.h". Multi-file: "framework.h". */
-=======
-#include "micro_event.h"  /* Use "framework.h" in a multi-file build. */
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 
 static void on_event(const event_t *evt, void *context)
 {
@@ -74,19 +61,11 @@ static void on_idle(void)
 {
 }
 
-<<<<<<< HEAD
 PLATFORM_CONST_SUB subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
     {.subscribe_evt = NORMAL_EVT_0, .handler = on_event, .priv = NULL, .id = 0},
 };
 
 PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
-=======
-const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
-    {.subscribe_evt = NORMAL_EVT_0, .handler = on_event, .priv = NULL, .id = 0},
-};
-
-const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 ```
 
 In this example, call `Framework_init()` once and run `Framework_Step()` from the
@@ -97,11 +76,7 @@ are unavailable. To use static Idle mode without a callback, keep
 `MAX_IDLE_EVENTS` at 1 and initialize the table with `{NULL}`. The framework
 skips null callbacks.
 
-<<<<<<< HEAD
 In the v0.3.2 AC5 benchmark with 8 event slots, 8 subscriber slots, and 8 Idle slots on the STM32F103ZE,
-=======
-With 8 event slots, 8 subscriber slots, and 8 Idle slots on the STM32F103ZE,
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 enabling both static tables reduced **framework RAM from 199 B to 69 B**,
 saving **130 B (65.33%)**. The two tables occupy 128 B of Flash.
 [STM32F103ZE RAM and Flash measurements](test/benchmark/stm32f103-memory/memory-usage.md)
@@ -126,11 +101,8 @@ This release focuses on ISR-to-GPIO latency. On an STM32F103ZE at 72 MHz with AR
 
 The executable runs all 11 regression cases. To run one case, use `.\build\test_v0.3.0.exe test_pushfront`. `test_static_pool.exe` uses its own configuration and checks static subscriber dispatch and idle polling. Keep the project `config.h` in dynamic mode when building both test targets. [Test source](test/test_v0.3.0.c) · [Static pool test](test/test_static_pool.c)
 
-<<<<<<< HEAD
 **Integrate the AVR single header.** Define `MICRO_EVENT_IMPLEMENTATION` in one C file before including `"micro_event_avr.h"`. Keep `config.h` separate and leave `SYS_1MS_WAKEUP` undefined. The [example](test/benchmark/ATtiny13a-memory/main.c) configures Timer0 itself.
 
-=======
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 **Integrate the STM32F1 single header.** Add `micro_event.h`, `config.h`, and the STM32F1 device headers to your include path. In one C source file, define the implementation macro before including the header.
 
 ```c
@@ -184,7 +156,6 @@ Just for fun.
 I posted this shit on github.
 这句话并不是空穴来风，而是刚刚在油管看了face-hh老哥的直播，再加上他刚刚回了我极其抽象的issue有感而发
 
-<<<<<<< HEAD
 ### v0.4.0 · 经典 AVR 与 STM32F1
 
 [ATtiny13A 示例](test/benchmark/ATtiny13a-memory/main.c) 配置了 4 个事件槽、4 个订阅者和 2 个 Idle 回调，完整固件占用 **556 B Flash 和 16 B 常驻 SRAM**。计入 Timer0 打断回调的情况，栈峰值估算为 22 B，本次构建还剩 26 B SRAM。[内存明细、MAP 与编译命令](test/benchmark/ATtiny13a-memory/memory-usage.md)
@@ -212,9 +183,6 @@ python tools/generate_single_header.py -avr
 `-arm` 默认生成 STM32F1 版 [micro_event.h](micro_event.h)，省略平台参数时效果相同。`-avr` 生成经典 AVR 版 [micro_event_avr.h](micro_event_avr.h)。追加 `--check` 可只检查对应文件是否最新，追加 `--output PATH` 可指定输出路径。Windows 下的 `tools/run_tools.bat` 也接受相同参数。
 
 #### 静态订阅表与 Idle 表
-=======
-#### v0.3.2 静态订阅表与 Idle 表
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 
 在 `config.h` 中可以独立开启下面两个选项。静态表按数组下标顺序访问配置的每个槽，
 槽数应与应用定义的表匹配。下面配置一个订阅者和一个 Idle 回调。
@@ -226,20 +194,12 @@ python tools/generate_single_header.py -avr
 #define MAX_IDLE_EVENTS 1
 ```
 
-<<<<<<< HEAD
 在应用的一个 C 源文件中定义所选的表。使用下方的平台限定符，让 AVR GCC 能从 Flash 读取表项。省略 `static` 以保留外部链接。
-=======
-在应用的一个 C 源文件中定义所选的表。定义要带 `const`，使用外部链接，所以省略 `static`。
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 应用和框架的所有源文件使用同一份 `config.h`。
 
 ```c
 #include <stddef.h>
-<<<<<<< HEAD
 #include "micro_event.h"  /* AVR 使用 "micro_event_avr.h"，多文件构建使用 "framework.h"。 */
-=======
-#include "micro_event.h"  /* 多文件构建使用 "framework.h"。 */
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 
 static void on_event(const event_t *evt, void *context)
 {
@@ -251,19 +211,11 @@ static void on_idle(void)
 {
 }
 
-<<<<<<< HEAD
 PLATFORM_CONST_SUB subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
     {.subscribe_evt = NORMAL_EVT_0, .handler = on_event, .priv = NULL, .id = 0},
 };
 
 PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
-=======
-const subscriber_t subscriber_pool_const[MAX_SUBSCRIBERS] = {
-    {.subscribe_evt = NORMAL_EVT_0, .handler = on_event, .priv = NULL, .id = 0},
-};
-
-const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 ```
 
 这个例子在启动时调用一次 `Framework_init()`，随后在主循环里调用 `Framework_Step()`，
@@ -272,11 +224,7 @@ const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
 `Framework_idle_add()` 和 `Framework_idle_del()` 不可用。如果使用静态 Idle 模式但没有回调，
 将 `MAX_IDLE_EVENTS` 设为 1，并用 `{NULL}` 初始化 Idle 表。框架会跳过空回调。
 
-<<<<<<< HEAD
 在 v0.3.2 的 STM32F103ZE / AC5 测试中，事件队列、订阅表和 Idle 表各为 8 槽时，开启两张静态表使
-=======
-在 STM32F103ZE 上，事件队列、订阅表和 Idle 表各为 8 槽时，开启两张静态表使
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 **框架常驻 RAM 从 199 B 降到 69 B**，节省 **130 B（65.33%）**。两张表占用 128 B Flash。
 [STM32F103ZE RAM 和 Flash 实测](test/benchmark/stm32f103-memory/memory-usage.md)
 
@@ -300,11 +248,8 @@ const IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
 
 程序会运行 11 项测试并汇总结果。单跑前插用例时，执行 `.\build\test_v0.3.0.exe test_pushfront`。 `test_static_pool.exe` 使用独立配置，验证静态订阅分发和 Idle 轮询。一起构建两个测试目标时，项目的 `config.h` 使用动态模式。 [测试源码](test/test_v0.3.0.c) · [静态表测试](test/test_static_pool.c)
 
-<<<<<<< HEAD
 **接入 AVR 单头文件。** 在一个 C 文件里定义 `MICRO_EVENT_IMPLEMENTATION` 后包含 `"micro_event_avr.h"`。单独提供 `config.h`，保持 `SYS_1MS_WAKEUP` 未定义。[示例](test/benchmark/ATtiny13a-memory/main.c) 由应用自行配置 Timer0。
 
-=======
->>>>>>> 1ad793c0670b27b6b46b202ce28f96a071b0f3eb
 **接入 STM32F1 单头文件。** 将 `micro_event.h`、`config.h` 和 STM32F1 设备头文件放入头文件搜索路径，并在一个 C 源文件中先定义实现宏。
 
 ```c
