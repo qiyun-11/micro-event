@@ -23,6 +23,10 @@ void Queue_init(void){
 #endif
 }
 
+uint8_t Queue_is_empty(void){
+    return evt_buf.count == 0;
+}
+
 event_t Queue_push(event_t evt){
     if (evt.event_type == RINGBUF_EMPTY) {
         return event_make(EVENT_ERR, NULL);
@@ -40,17 +44,21 @@ event_t Queue_pop(void){
 }
 
 IDLE_fn Queue_idle_get(void){
+    IDLE_fn cb;
+    uint32_t saved = Port_enter_critical();
 #ifndef USE_CONST_IDLE_POOL
     if (IDLE_queue_idx == 0) {
+        Port_exit_critical(saved);
         return NULL;
     }
-    IDLE_fn cb = IDLE_queue[IDLE_queue_read_idx++];
+    cb = IDLE_queue[IDLE_queue_read_idx++];
     IDLE_queue_read_idx %= IDLE_queue_idx;
 #endif
 #ifdef USE_CONST_IDLE_POOL
-    IDLE_fn cb = IDLE_queue_const[IDLE_queue_read_idx++];
+    cb = IDLE_queue_const[IDLE_queue_read_idx++];
     IDLE_queue_read_idx %= MAX_IDLE_EVENTS;
 #endif
+    Port_exit_critical(saved);
     return cb;
 }
 
@@ -61,23 +69,27 @@ event_t Queue_idle_add(IDLE_fn fn){
         err.event_type = NULL_PTR_ERR;
         return err;
     }
+    uint32_t saved = Port_enter_critical();
     if(IDLE_queue_idx>=MAX_IDLE_EVENTS){
-        event_t err = {
+        Port_exit_critical(saved);
+        event_t full = {
             .event_type = IDLE_QUEUE_FULL,
             .priv = NULL
         };
-        return err;
+        return full;
     }
     IDLE_queue[IDLE_queue_idx] = fn;
     IDLE_queue_idx += 1;
+    Port_exit_critical(saved);
     return err;
 }
 
 uint8_t Queue_idle_del(IDLE_fn fn){
     uint8_t write = 0;
     uint8_t removed = 0;
+    uint32_t saved = Port_enter_critical();
     uint8_t next = IDLE_queue_read_idx;
-    
+
     for(uint8_t read = 0;read < IDLE_queue_idx;read++){
         if(IDLE_queue[read] == fn){
             removed++;
@@ -95,6 +107,7 @@ uint8_t Queue_idle_del(IDLE_fn fn){
 
     IDLE_queue_idx = write;
     IDLE_queue_read_idx = next < write ? next : 0;
+    Port_exit_critical(saved);
     return removed;
 }
 #endif

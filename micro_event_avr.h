@@ -109,6 +109,7 @@ extern PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS];
 void Framework_init(void);
 void Framework_loop(void);
 void Framework_Step(void);
+void Framework_sleep(void);
 event_t Event_publish(eventType_t type,void* priv);
 event_t Event_pushfront(eventType_t type,void* priv);
 
@@ -173,6 +174,7 @@ static inline void dispatcher(event_t* evt);
 #include <stdint.h>
 #include <avr/interrupt.h>
 #include <avr/io.h>
+#include <avr/sleep.h>
 static inline uint8_t  Port_enter_critical(void){
     uint8_t saved_sreg = SREG;
     cli();
@@ -185,13 +187,13 @@ static inline void Port_exit_critical(uint8_t saved){
     __asm__ __volatile__ ("" ::: "memory", "cc");
 }
 static inline void Port_Sleep(void){
-
+    sleep_enable();
+    sleep_cpu();
+    sleep_disable();
 }
 
 #ifdef SYS_1MS_WAKEUP
-static inline void Port_1ms_wakeup_config(void){
-    void(0);
-}
+#error "SYS_1MS_WAKEUP is not supported on AVR; configure a timer in the application"
 #endif
 
 #endif
@@ -267,8 +269,12 @@ static inline event_t ringbuf_pushfront(ring_buffer_t* me,event_t evt){
 #include <stdint.h>
 
 #ifndef USE_CONST_SUB_POOL
+/* subscribe_evt is set to this value when an entry is removed during dispatch. */
+#define SUBSCRIBER_REMOVED ((eventType_t)-1)
+
 static uint8_t subscriber_pool_idx=0;
 static subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
+static uint8_t subscriber_dispatch_depth=0;
 
 static inline void subseriber_pool_init(void){
     subscriber_t initial = {
@@ -278,6 +284,7 @@ static inline void subseriber_pool_init(void){
     };
     for(uint8_t i=0;i<MAX_SUBSCRIBERS;i++) subscriber_pool[i]=initial;
     subscriber_pool_idx=0;
+    subscriber_dispatch_depth=0;
 }
 #endif
 
@@ -305,7 +312,9 @@ static inline event_t Subscriber_add(subscriber_t* subscriber){
         err.priv = NULL;
         return err;
     }
+    uint32_t saved = Port_enter_critical();
     if(subscriber_pool_idx>=MAX_SUBSCRIBERS) {
+        Port_exit_critical(saved);
         err.event_type = SUBSCRIBER_POOL_FULL;
         err.priv = NULL;
         return err;
@@ -313,6 +322,7 @@ static inline event_t Subscriber_add(subscriber_t* subscriber){
     subscriber_t *slot = &subscriber_pool[subscriber_pool_idx++];
     *slot = *subscriber;
     err.priv = slot;
+    Port_exit_critical(saved);
     return err;
 }
 
@@ -322,6 +332,22 @@ static inline event_t Subscriber_add(subscriber_t* subscriber){
 static inline uint8_t Subscriber_del(uint8_t id){
     uint8_t write = 0;
     uint8_t removed = 0;
+    uint32_t saved = Port_enter_critical();
+
+    /* A callback may remove subscriptions while the dispatcher is using the table. */
+    if(subscriber_dispatch_depth != 0){
+        for(uint8_t read = 0;read < subscriber_pool_idx;read++){
+            if(subscriber_pool[read].subscribe_evt != SUBSCRIBER_REMOVED &&
+               subscriber_pool[read].id == id){
+                subscriber_pool[read].handler = NULL;
+                subscriber_pool[read].priv = NULL;
+                subscriber_pool[read].subscribe_evt = SUBSCRIBER_REMOVED;
+                removed++;
+            }
+        }
+        Port_exit_critical(saved);
+        return removed;
+    }
 
     for(uint8_t read = 0;read < subscriber_pool_idx;read++){
         if(subscriber_pool[read].id == id){
@@ -342,7 +368,41 @@ static inline uint8_t Subscriber_del(uint8_t id){
     }
     #endif
     subscriber_pool_idx = write;
+    Port_exit_critical(saved);
     return removed;
+}
+
+static inline void Subscriber_dispatch_begin(void){
+    uint32_t saved = Port_enter_critical();
+    subscriber_dispatch_depth++;
+    Port_exit_critical(saved);
+}
+
+static inline void Subscriber_dispatch_end(void){
+    uint32_t saved = Port_enter_critical();
+    if(subscriber_dispatch_depth != 0){
+        subscriber_dispatch_depth--;
+    }
+    if(subscriber_dispatch_depth == 0){
+        uint8_t write = 0;
+        for(uint8_t read = 0;read < subscriber_pool_idx;read++){
+            if(subscriber_pool[read].subscribe_evt == SUBSCRIBER_REMOVED){
+                continue;
+            }
+            if(write != read){
+                subscriber_pool[write] = subscriber_pool[read];
+            }
+            write++;
+        }
+        #ifdef DEBUG
+        for(uint8_t i = write; i < subscriber_pool_idx; i++){
+            subscriber_pool[i].handler = NULL;
+            subscriber_pool[i].priv = NULL;
+        }
+        #endif
+        subscriber_pool_idx = write;
+    }
+    Port_exit_critical(saved);
 }
 #endif
 
@@ -356,14 +416,17 @@ static inline uint8_t Subscriber_get_count(void){
 #endif
 }
 static inline PLATFORM_CONST_SUB subscriber_t *Subscriber_get_from_start(uint8_t index){
-    //if(index >= subscriber_pool_idx){
-    //    return NULL;
-    //}
 #ifndef USE_CONST_SUB_POOL
+    if(index >= subscriber_pool_idx){
+        return NULL;
+    }
     return &subscriber_pool[index];
 #endif
 
 #ifdef USE_CONST_SUB_POOL
+    if(index >= MAX_SUBSCRIBERS){
+        return NULL;
+    }
     return &subscriber_pool_const[index];
 #endif
 }
@@ -390,6 +453,10 @@ static inline void Queue_init(void){
 #endif
 }
 
+static inline uint8_t Queue_is_empty(void){
+    return evt_buf.count == 0;
+}
+
 static inline event_t Queue_push(event_t evt){
     if (evt.event_type == RINGBUF_EMPTY) {
         return event_make(EVENT_ERR, NULL);
@@ -407,17 +474,21 @@ static inline event_t Queue_pop(void){
 }
 
 static inline IDLE_fn Queue_idle_get(void){
+    IDLE_fn cb;
+    uint32_t saved = Port_enter_critical();
 #ifndef USE_CONST_IDLE_POOL
     if (IDLE_queue_idx == 0) {
+        Port_exit_critical(saved);
         return NULL;
     }
-    IDLE_fn cb = IDLE_queue[IDLE_queue_read_idx++];
+    cb = IDLE_queue[IDLE_queue_read_idx++];
     IDLE_queue_read_idx %= IDLE_queue_idx;
 #endif
 #ifdef USE_CONST_IDLE_POOL
-    IDLE_fn cb = IDLE_queue_const[IDLE_queue_read_idx++];
+    cb = IDLE_queue_const[IDLE_queue_read_idx++];
     IDLE_queue_read_idx %= MAX_IDLE_EVENTS;
 #endif
+    Port_exit_critical(saved);
     return cb;
 }
 
@@ -428,21 +499,25 @@ static inline event_t Queue_idle_add(IDLE_fn fn){
         err.event_type = NULL_PTR_ERR;
         return err;
     }
+    uint32_t saved = Port_enter_critical();
     if(IDLE_queue_idx>=MAX_IDLE_EVENTS){
-        event_t err = {
+        Port_exit_critical(saved);
+        event_t full = {
             .event_type = IDLE_QUEUE_FULL,
             .priv = NULL
         };
-        return err;
+        return full;
     }
     IDLE_queue[IDLE_queue_idx] = fn;
     IDLE_queue_idx += 1;
+    Port_exit_critical(saved);
     return err;
 }
 
 static inline uint8_t Queue_idle_del(IDLE_fn fn){
     uint8_t write = 0;
     uint8_t removed = 0;
+    uint32_t saved = Port_enter_critical();
     uint8_t next = IDLE_queue_read_idx;
 
     for(uint8_t read = 0;read < IDLE_queue_idx;read++){
@@ -462,6 +537,7 @@ static inline uint8_t Queue_idle_del(IDLE_fn fn){
 
     IDLE_queue_idx = write;
     IDLE_queue_read_idx = next < write ? next : 0;
+    Port_exit_critical(saved);
     return removed;
 }
 #endif
@@ -479,15 +555,21 @@ static inline event_t Queue_pushfront(event_t evt){
 #include <stdint.h>
 #include <stddef.h>
 static inline void dispatcher(event_t* evt){
+#ifndef USE_CONST_SUB_POOL
+    Subscriber_dispatch_begin();
+#endif
     uint8_t count = Subscriber_get_count();
     for(uint8_t i=0;i<count ;++i){
         PLATFORM_CONST_SUB subscriber_t *sub = Subscriber_get_from_start(i);
-        if(evt->event_type == sub->subscribe_evt){
+        if(sub != NULL && evt->event_type == sub->subscribe_evt){
             if(sub->handler != NULL) {
                 sub->handler(evt, sub->priv);
             }
         }
     }
+#ifndef USE_CONST_SUB_POOL
+    Subscriber_dispatch_end();
+#endif
     return;
 }
 
@@ -516,6 +598,13 @@ void Framework_Step(void){
         IDLE_fn cb = Queue_idle_get();
         if(cb!=NULL) cb();
     }
+}
+void Framework_sleep(void){
+    uint32_t saved = Port_enter_critical();
+    if (Queue_is_empty()) {
+        Port_Sleep();
+    }
+    Port_exit_critical(saved);
 }
 event_t Event_publish(eventType_t type,void* priv){
     event_t evt = event_make(type,priv);

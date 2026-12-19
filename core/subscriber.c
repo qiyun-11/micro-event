@@ -1,11 +1,16 @@
 #include "subscriber.h"
 #include "config.h"
+#include "porting.h"
 #include <stddef.h>
 #include <stdint.h>
 
 #ifndef USE_CONST_SUB_POOL
+/* subscribe_evt is set to this value when an entry is removed during dispatch. */
+#define SUBSCRIBER_REMOVED ((eventType_t)-1)
+
 static uint8_t subscriber_pool_idx=0;
 static subscriber_t subscriber_pool[MAX_SUBSCRIBERS];
+static uint8_t subscriber_dispatch_depth=0;
 
 void subseriber_pool_init(void){
     subscriber_t initial = {
@@ -15,6 +20,7 @@ void subseriber_pool_init(void){
     };
     for(uint8_t i=0;i<MAX_SUBSCRIBERS;i++) subscriber_pool[i]=initial;
     subscriber_pool_idx=0;
+    subscriber_dispatch_depth=0;
 }
 #endif
 
@@ -42,7 +48,9 @@ event_t Subscriber_add(subscriber_t* subscriber){
         err.priv = NULL;
         return err;
     }
+    uint32_t saved = Port_enter_critical();
     if(subscriber_pool_idx>=MAX_SUBSCRIBERS) {
+        Port_exit_critical(saved);
         err.event_type = SUBSCRIBER_POOL_FULL;
         err.priv = NULL;
         return err;
@@ -50,6 +58,7 @@ event_t Subscriber_add(subscriber_t* subscriber){
     subscriber_t *slot = &subscriber_pool[subscriber_pool_idx++];
     *slot = *subscriber;
     err.priv = slot;
+    Port_exit_critical(saved);
     return err;
 }
 
@@ -59,6 +68,22 @@ event_t Subscriber_add(subscriber_t* subscriber){
 uint8_t Subscriber_del(uint8_t id){
     uint8_t write = 0;
     uint8_t removed = 0;
+    uint32_t saved = Port_enter_critical();
+
+    /* A callback may remove subscriptions while the dispatcher is using the table. */
+    if(subscriber_dispatch_depth != 0){
+        for(uint8_t read = 0;read < subscriber_pool_idx;read++){
+            if(subscriber_pool[read].subscribe_evt != SUBSCRIBER_REMOVED &&
+               subscriber_pool[read].id == id){
+                subscriber_pool[read].handler = NULL;
+                subscriber_pool[read].priv = NULL;
+                subscriber_pool[read].subscribe_evt = SUBSCRIBER_REMOVED;
+                removed++;
+            }
+        }
+        Port_exit_critical(saved);
+        return removed;
+    }
 
     for(uint8_t read = 0;read < subscriber_pool_idx;read++){
         if(subscriber_pool[read].id == id){
@@ -79,7 +104,41 @@ uint8_t Subscriber_del(uint8_t id){
     }
     #endif
     subscriber_pool_idx = write;
+    Port_exit_critical(saved);
     return removed;
+}
+
+void Subscriber_dispatch_begin(void){
+    uint32_t saved = Port_enter_critical();
+    subscriber_dispatch_depth++;
+    Port_exit_critical(saved);
+}
+
+void Subscriber_dispatch_end(void){
+    uint32_t saved = Port_enter_critical();
+    if(subscriber_dispatch_depth != 0){
+        subscriber_dispatch_depth--;
+    }
+    if(subscriber_dispatch_depth == 0){
+        uint8_t write = 0;
+        for(uint8_t read = 0;read < subscriber_pool_idx;read++){
+            if(subscriber_pool[read].subscribe_evt == SUBSCRIBER_REMOVED){
+                continue;
+            }
+            if(write != read){
+                subscriber_pool[write] = subscriber_pool[read];
+            }
+            write++;
+        }
+        #ifdef DEBUG
+        for(uint8_t i = write; i < subscriber_pool_idx; i++){
+            subscriber_pool[i].handler = NULL;
+            subscriber_pool[i].priv = NULL;
+        }
+        #endif
+        subscriber_pool_idx = write;
+    }
+    Port_exit_critical(saved);
 }
 #endif
 
@@ -93,14 +152,17 @@ uint8_t Subscriber_get_count(void){
 #endif
 }
 PLATFORM_CONST_SUB subscriber_t *Subscriber_get_from_start(uint8_t index){
-    //if(index >= subscriber_pool_idx){
-    //    return NULL;
-    //}
 #ifndef USE_CONST_SUB_POOL
+    if(index >= subscriber_pool_idx){
+        return NULL;
+    }
     return &subscriber_pool[index];
 #endif
 
 #ifdef USE_CONST_SUB_POOL
+    if(index >= MAX_SUBSCRIBERS){
+        return NULL;
+    }
     return &subscriber_pool_const[index];
 #endif
 }

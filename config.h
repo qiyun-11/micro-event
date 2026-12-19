@@ -44,8 +44,8 @@
 #define SYS_1MS_WAKEUP
 #endif
 
-#if ((MAX_EVENTS & (MAX_EVENTS - 1)) != 0 || MAX_EVENTS==0 || MAX_EVENTS >255)
-#error "MAX_EVENTS must be a power of 2,and between 1 and 255"
+#if ((MAX_EVENTS & (MAX_EVENTS - 1)) != 0 || MAX_EVENTS==0 || MAX_EVENTS >128)
+#error "MAX_EVENTS must be a power of two between 1 and 128"
 #endif
 
 #if (MAX_IDLE_EVENTS > 255 || MAX_IDLE_EVENTS < 1)

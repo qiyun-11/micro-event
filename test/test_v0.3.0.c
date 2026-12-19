@@ -366,9 +366,100 @@ static int test_framework_loop(void)
     return EXIT_SUCCESS;
 }
 
-static int test_pushfront(void){
-    for(uint8_t i=0;i<MAX_EVENTS;i++)
-        CHECK(Event_pushfront(NORMAL_EVT_0,&i).event_type==EVT_OK);
+static int front_samples[MAX_EVENTS];
+
+static void record_front_event(const event_t *evt, void *context)
+{
+    size_t *received = context;
+
+    CHECK(evt->event_type == NORMAL_EVT_0);
+    CHECK(evt->priv == &front_samples[MAX_EVENTS - 1U - *received]);
+    ++*received;
+}
+
+static int test_pushfront(void)
+{
+    size_t received = 0;
+
+    CHECK(Subscriber_publish(NORMAL_EVT_0, record_front_event, &received, 1).event_type == EVT_OK);
+    for (size_t i = 0; i < MAX_EVENTS; ++i) {
+        front_samples[i] = (int)i;
+        CHECK(Event_pushfront(NORMAL_EVT_0, &front_samples[i]).event_type == EVT_OK);
+    }
+    CHECK(Event_pushfront(NORMAL_EVT_0, &front_samples[0]).event_type == RINGBUF_FULL);
+
+    for (size_t i = 0; i < MAX_EVENTS; ++i) {
+        Framework_Step();
+        CHECK(received == i + 1U);
+    }
+    Framework_Step();
+    CHECK(received == MAX_EVENTS);
+    return EXIT_SUCCESS;
+}
+
+static unsigned int logout_first_calls;
+static unsigned int logout_second_calls;
+static unsigned int logout_third_calls;
+
+static void logout_first(const event_t *evt, void *context)
+{
+    (void)evt;
+    (void)context;
+    ++logout_first_calls;
+    (void)Subscriber_logout(2);
+}
+
+static void logout_count(const event_t *evt, void *context)
+{
+    (void)evt;
+    ++*(unsigned int *)context;
+}
+
+static int test_logout_during_dispatch(void)
+{
+    if (MAX_SUBSCRIBERS < 3) {
+        puts("Requires at least three subscription slots.");
+        return test_skipped;
+    }
+
+    CHECK(Subscriber_publish(NORMAL_EVT_0, logout_first, NULL, 1).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, logout_count, &logout_second_calls, 2).event_type == EVT_OK);
+    CHECK(Subscriber_publish(NORMAL_EVT_0, logout_count, &logout_third_calls, 1).event_type == EVT_OK);
+
+    CHECK(Event_publish(NORMAL_EVT_0, NULL).event_type == EVT_OK);
+    Framework_Step();
+    CHECK(logout_first_calls == 1);
+    CHECK(logout_second_calls == 0);
+    CHECK(logout_third_calls == 1);
+
+    /* The removed slot must stay gone after the deferred compaction. */
+    CHECK(Event_publish(NORMAL_EVT_0, NULL).event_type == EVT_OK);
+    Framework_Step();
+    CHECK(logout_first_calls == 2);
+    CHECK(logout_second_calls == 0);
+    CHECK(logout_third_calls == 2);
+
+    CHECK(Subscriber_publish(NORMAL_EVT_0, logout_count, &logout_second_calls, 3).event_type == EVT_OK);
+    CHECK(Event_publish(NORMAL_EVT_0, NULL).event_type == EVT_OK);
+    Framework_Step();
+    CHECK(logout_first_calls == 3);
+    CHECK(logout_second_calls == 1);
+    CHECK(logout_third_calls == 3);
+    return EXIT_SUCCESS;
+}
+
+static int test_framework_sleep(void)
+{
+    unsigned int calls = 0;
+
+    CHECK(Subscriber_publish(NORMAL_EVT_0, count_event, &calls, 1).event_type == EVT_OK);
+    CHECK(Event_publish(NORMAL_EVT_0, NULL).event_type == EVT_OK);
+    Framework_sleep();
+    Framework_Step();
+    CHECK(calls == 1);
+
+    Framework_sleep();
+    CHECK(calls == 1);
     return EXIT_SUCCESS;
 }
 
@@ -376,7 +467,7 @@ static int test_pushfront(void){
 static int run_case_process(const char *program, const char *name)
 {
 #ifdef _WIN32
-    const char *const arguments[] = { "test_v0.2.2", name, NULL };
+    const char *const arguments[] = { "test_v0.3.0", name, NULL };
     intptr_t status = _spawnvp(_P_WAIT, program, arguments);
     if (status == -1) {
         perror("Could not start test process");
@@ -384,7 +475,7 @@ static int run_case_process(const char *program, const char *name)
     }
     return (int)status;
 #else
-    char *const arguments[] = { "test_v0.2.2", (char *)name, NULL };
+    char *const arguments[] = { "test_v0.3.0", (char *)name, NULL };
     pid_t child;
     int error = posix_spawnp(&child, program, NULL, NULL, arguments, environ);
     if (error != 0) {
@@ -417,10 +508,12 @@ int main(int argc, char **argv)
         { "multiple_subscribers", test_multiple_subscribers },
         { "subscriber_pool_full", test_subscriber_pool_full },
         { "subscriber_logout", test_subscriber_logout },
+        { "logout_during_dispatch", test_logout_during_dispatch },
         { "republish", test_republish },
         { "idle_queue", test_idle_queue },
         { "idle_delete", test_idle_delete },
         { "framework_loop", test_framework_loop },
+        { "framework_sleep", test_framework_sleep },
         {"test_pushfront",test_pushfront}
     };
     const size_t case_count = sizeof(cases) / sizeof(cases[0]);

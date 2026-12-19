@@ -9,6 +9,7 @@
 void Framework_init(void);
 void Framework_loop(void);
 void Framework_Step(void);
+void Framework_sleep(void);
 event_t Event_publish(eventType_t type,void* priv);
 event_t Event_pushfront(eventType_t type,void* priv);
 
