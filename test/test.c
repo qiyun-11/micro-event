@@ -1,6 +1,6 @@
 /*
  * 三个虚拟传感器各发一条读数，队列清空后每秒输出 IDLE。按 Ctrl+C 结束。
- * 从项目根目录通过 CMake 构建 micro_events_demo 目标。
+ * 在 POSIX 主机上与应用和框架源文件一起编译。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,7 +8,6 @@
 
 #include "config.h"
 #include "framework.h"
-#include "queue.h"
 
 #ifdef SYS_1MS_WAKEUP
 void Port_1ms_wakeup_config(void)
@@ -79,7 +78,7 @@ int main(void)
             "subscribe humidity");
     checked(Subscriber_publish(light_event, light_task, "Light", 1),
             "subscribe light");
-    checked(Queue_idle_add(idle), "register idle");
+    checked(Framework_idle_add(idle), "register idle");
 
     publish_virtual_readings();
     Framework_loop();

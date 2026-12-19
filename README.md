@@ -99,7 +99,7 @@ This release focuses on ISR-to-GPIO latency. On an STM32F103ZE at 72 MHz with AR
 .\build\test_static_pool.exe
 ```
 
-The executable runs all 11 regression cases. To run one case, use `.\build\test_v0.3.0.exe test_pushfront`. `test_static_pool.exe` uses its own configuration and checks static subscriber dispatch and idle polling. Keep the project `config.h` in dynamic mode when building both test targets. [Test source](test/test_v0.3.0.c) · [Static pool test](test/test_static_pool.c)
+The executable runs all 13 regression cases. To run one case, use `.\build\test_v0.3.0.exe test_pushfront`. `test_static_pool.exe` uses its own configuration and checks static subscriber dispatch and idle polling. Keep the project `config.h` in dynamic mode when building both test targets. [Test source](test/test_v0.3.0.c) · [Static pool test](test/test_static_pool.c)
 
 **Integrate the AVR single header.** Define `MICRO_EVENT_IMPLEMENTATION` in one C file before including `"micro_event_avr.h"`. Keep `config.h` separate and leave `SYS_1MS_WAKEUP` undefined. The [example](test/benchmark/ATtiny13a-memory/main.c) configures Timer0 itself.
 
@@ -126,7 +126,7 @@ A minimal bare-metal event framework for resource-constrained MCUs. It adds asyn
 
 The framework uses a global ring buffer as its event queue. The dispatcher takes events from the queue, finds matching subscribers in the subscriber table, and runs their callbacks.
 
-When the event queue is empty, the main loop checks one idle slot per step. It follows registration order for a dynamic table and array order for a static table. Idle hooks can handle lightweight background work or put the CPU to sleep.
+When the event queue is empty, the main loop checks one idle slot per step. It follows registration order for a dynamic table and array order for a static table. Idle hooks can handle lightweight background work or put the CPU to sleep. An idle hook that sleeps should call `Framework_sleep()` instead of executing the sleep instruction directly; it checks the queue with interrupts disabled so an event published right after the empty check is not missed.
 
 ## API stability
 
@@ -246,7 +246,7 @@ PLATFORM_CONST_IDLE IDLE_fn IDLE_queue_const[MAX_IDLE_EVENTS] = {on_idle};
 .\build\test_static_pool.exe
 ```
 
-程序会运行 11 项测试并汇总结果。单跑前插用例时，执行 `.\build\test_v0.3.0.exe test_pushfront`。 `test_static_pool.exe` 使用独立配置，验证静态订阅分发和 Idle 轮询。一起构建两个测试目标时，项目的 `config.h` 使用动态模式。 [测试源码](test/test_v0.3.0.c) · [静态表测试](test/test_static_pool.c)
+程序会运行 13 项测试并汇总结果。单跑前插用例时，执行 `.\build\test_v0.3.0.exe test_pushfront`。 `test_static_pool.exe` 使用独立配置，验证静态订阅分发和 Idle 轮询。一起构建两个测试目标时，项目的 `config.h` 使用动态模式。 [测试源码](test/test_v0.3.0.c) · [静态表测试](test/test_static_pool.c)
 
 **接入 AVR 单头文件。** 在一个 C 文件里定义 `MICRO_EVENT_IMPLEMENTATION` 后包含 `"micro_event_avr.h"`。单独提供 `config.h`，保持 `SYS_1MS_WAKEUP` 未定义。[示例](test/benchmark/ATtiny13a-memory/main.c) 由应用自行配置 Timer0。
 
@@ -273,7 +273,7 @@ IDLE_POOL：存放长期注册的空闲回调，独立于事件系统。
 
 - Dispatcher 从队列中取出 Event，通过 Subscriber Table 查找对应的订阅者，并执行其回调函数。
 
-- 框架用独立的 `IDLE_POOL` 存放常驻空闲回调。事件队列为空时，每次单步检查一个 Idle 槽。动态表按注册顺序轮询，静态表按数组顺序轮询，回调可用于后台处理或休眠。
+- 框架用独立的 `IDLE_POOL` 存放常驻空闲回调。事件队列为空时，每次单步检查一个 Idle 槽。动态表按注册顺序轮询，静态表按数组顺序轮询，回调可用于后台处理或休眠。需要在空闲回调中休眠时调用 `Framework_sleep()`，不要在回调里直接执行休眠指令：它会在关中断时检查队列，避免判空后刚发布的事件被漏掉。
 
 ### API 稳定性
 
