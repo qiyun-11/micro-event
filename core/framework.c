@@ -4,9 +4,7 @@
 #include "dispatcher.h"
 #include "queue.h"
 #include "subscriber.h"
-#ifdef SYS_1MS_WAKEUP
 #include "porting.h"
-#endif
 void Framework_init(void){
 
 #ifndef USE_CONST_SUB_POOL
@@ -30,6 +28,13 @@ void Framework_Step(void){
         IDLE_fn cb = Queue_idle_get();
         if(cb!=NULL) cb();
     }
+}
+void Framework_sleep(void){
+    uint32_t saved = Port_enter_critical();
+    if (Queue_is_empty()) {
+        Port_Sleep();
+    }
+    Port_exit_critical(saved);
 }
 event_t Event_publish(eventType_t type,void* priv){
     event_t evt = event_make(type,priv);

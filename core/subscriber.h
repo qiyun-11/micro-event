@@ -24,6 +24,8 @@ subscriber_t subscriber_make(eventType_t subscribe_evt,
 void subseriber_pool_init(void);
 event_t Subscriber_add(subscriber_t* subscriber);   
 uint8_t Subscriber_del(uint8_t id);
+void Subscriber_dispatch_begin(void);
+void Subscriber_dispatch_end(void);
 #endif     
 uint8_t Subscriber_get_count(void);
 PLATFORM_CONST_SUB subscriber_t *Subscriber_get_from_start(uint8_t index);

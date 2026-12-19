@@ -16,7 +16,7 @@ Suppose A, B, and C subscribe to the same type in that order and B has no callba
 | Module | Responsibilities |
 | --- | --- |
 | [Event types](../core/event.h) | Defines `eventType_t`, `event_t`, and the `event_make()` constructor. An event contains a type and a `void *priv` payload pointer. |
-| [Framework API](../core/framework.h) / [main loop](../core/framework.c) | Provides initialization, head and tail publishing, and registration and removal for dynamic tables. `Framework_Step()` handles one event or checks one idle slot. `Framework_loop()` calls it repeatedly. |
+| [Framework API](../core/framework.h) / [main loop](../core/framework.c) | Provides initialization, head and tail publishing, registration and removal for dynamic tables, and `Framework_sleep()`, which sleeps only when the event queue is empty. `Framework_Step()` handles one event or checks one idle slot. `Framework_loop()` calls it repeatedly. |
 | [Queue management](../core/queue.c) | Owns the global event queue, protects queue operations with a critical section, and handles the reserved event type. Manages registration, removal, and polling for a dynamic Idle table and reads the application-defined table in static mode. |
 | [Ring buffer](../include/queue_ringbuf.c) | Uses `MAX_EVENTS` as the compile-time capacity. Tail inserts advance `tail`, dequeues advance `head`, and front inserts decrement `head` before writing. All three use the mask `MAX_EVENTS - 1`. A full queue rejects both insertions and preserves order. |
 | [Subscription management](../core/subscriber.c) | Appends dynamic entries and compacts them in place on group removal, preserving registration order. In static mode, it exposes the application-defined subscriber table and its compile-time slot count. |
@@ -50,7 +50,7 @@ Define `MICRO_EVENT_IMPLEMENTATION` in exactly one C file before including the s
 | `MAX_IDLE_EVENTS` | 8 | Persistent idle hook slots |
 
 - **Use a power of two from 1 through 128 for the event queue capacity.** The ring stores only three `uint8_t` fields alongside its event slots (`head`, `tail`, `count`). Removing `size` saves a byte on ATtiny13A. Alignment can absorb the difference on other targets. The subscription and idle tables each support capacities from 1 through 255.
-- **Use event IDs from 0 through 254 and reserve 255.** Publish and subscribe to assigned application event types. Assign new types unused IDs and avoid framework status codes.
+- **Use application event IDs from 11 through 254; reserve 255.** IDs 0 through 10 belong to `eventType_t` in `core/event.h`, and `RINGBUF_EMPTY` (5) is the empty-queue marker. Publishing `RINGBUF_EMPTY` returns `EVENT_ERR`. Keep application types clear of the framework status codes.
 - **Check the returned object's `event_type`.** Either publish operation returns `EVT_OK` on success or `RINGBUF_FULL` when the queue is full. `RINGBUF_EMPTY` denotes an empty dequeue. Passing it to `Event_publish()` or `Event_pushfront()` returns `EVENT_ERR`. Registration into a full dynamic subscriber or Idle table returns `SUBSCRIBER_POOL_FULL` or `IDLE_QUEUE_FULL`, respectively. Handle failures at the call site.
 
 ### Static subscriber and Idle tables
@@ -60,7 +60,7 @@ throughout the application and framework. Define each selected table once in
 an application C file with the qualifier shown below and external linkage. Include
 `framework.h` for a multi-file build or the selected single header for your target.
 
-For each static table, its qualifier expands to `PLATFORM_CONST`. The default is `const __flash` when AVR GCC defines `__AVR__` and `__FLASH__`, and `const` otherwise. For a dynamic table its read-only accessor uses plain `const`. Keep the application definitions consistent with the declarations in the table below.
+For each static table, its qualifier expands to `PLATFORM_CONST`. The default is `const __flash` when AVR GCC defines `__AVR__` and `__FLASH`, and `const` otherwise. For a dynamic table its read-only accessor uses plain `const`. Keep the application definitions consistent with the declarations in the table below.
 
 | Option | Application definition | APIs unavailable in static mode |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ hooks, set `MAX_IDLE_EVENTS` to 1 and initialize it with `{NULL}`. A subscriber'
 | `Framework_idle_add(fn)` | Appends an idle hook. Polling runs in registration order. Passing `NULL` returns `NULL_PTR_ERR`. |
 | `Framework_idle_del(fn)` | Removes every idle slot matching the function pointer and returns the number removed as `uint8_t`. Returns `0` when no entries match. |
 
-Both dynamic tables use compact arrays. Registration appends at the end. Removal compacts the table in place in one pass and keeps the remaining entries in registration order. Idle polling resumes with the first remaining hook in the old polling order, starting at the old cursor.
+Both dynamic tables use compact arrays. Registration appends at the end. Removal compacts the table in place in one pass and keeps the remaining entries in registration order. Idle polling resumes with the first remaining hook in the old polling order, starting at the old cursor. A removal requested from a callback during dispatch is deferred: matching slots are marked inactive, skipped for the rest of that dispatch, and compacted when dispatch returns.
 
 On successful registration, the returned `priv` points to the assigned slot. Removing a subscription can relocate other entries, so discard any cached slot pointers after calling `Subscriber_logout()`. Keep the application-chosen group ID for later removal.
 
@@ -99,10 +99,10 @@ The queue copies the event structure, whose payload pointer refers to an object 
 
 ### Concurrency and low power
 
-- Call `Framework_init()` once per startup. Use the same main-loop context to update dynamic subscriptions and idle hooks, for example between calls to `Framework_Step()`. An ISR may preempt the main loop and publish via `Event_publish()` or `Event_pushfront()`. Update the subscription and idle tables outside dispatch. The dispatcher reads the slot count once and accesses only indices below that count. STM32F1 saves `PRIMASK` and AVR saves `SREG`. Each critical section restores its own saved state.
+- Call `Framework_init()` once per startup. Update dynamic subscriptions and idle hooks from the main loop, for example between calls to `Framework_Step()`, or from a callback. Additions made during dispatch apply to later events; removals take effect after the current dispatch returns. An ISR may preempt the main loop and publish via `Event_publish()` or `Event_pushfront()`. The dispatcher reads the slot count once and accesses only indices below that count. Updates to the dynamic subscriber and idle tables use the same critical section as the queue. STM32F1 saves `PRIMASK` and AVR saves `SREG`. Each critical section restores its own saved state.
 - The main loop processes the next event after subscriber callbacks or idle hooks return. Long-running work delays subsequent dispatch while ISRs can continue filling the queue.
-- The application can sleep from an idle hook. If an ISR enqueues an event after the main loop sees an empty queue and before the hook enters sleep, the event stays queued and may wait until the next hardware wakeup. With `SYS_1MS_WAKEUP` enabled on the STM32F1 port, `Framework_init()` configures SysTick and the application must provide `SysTick_Handler()`. Disable the option in `config.h` when the application manages SysTick.
-- The AVR port leaves sleep and wakeup to the application. Keep `SYS_1MS_WAKEUP` undefined. The [ATtiny13A example](../test/benchmark/ATtiny13a-memory/main.c) uses Timer0 compare A to publish events.
+- An idle hook that puts the CPU to sleep should call `Framework_sleep()`. It enters the port sleep only if the event queue is empty, with interrupts disabled for the check and the sleep. An interrupt that arrives after the check wakes the CPU and runs its handler when interrupts are restored, so the new event is not left waiting. With `SYS_1MS_WAKEUP` enabled on the STM32F1 port, `Framework_init()` configures SysTick and the application must provide `SysTick_Handler()`. Disable the option in `config.h` when the application manages SysTick.
+- The AVR port leaves the sleep mode and wakeup source to the application. Keep `SYS_1MS_WAKEUP` undefined on AVR; enabling it stops the build with an error. `Port_Sleep()` executes one sleep instruction with the mode selected by `set_sleep_mode()`. The [ATtiny13A example](../test/benchmark/ATtiny13a-memory/main.c) uses Timer0 compare A to publish events.
 
 ## STM32F103ZE latency
 

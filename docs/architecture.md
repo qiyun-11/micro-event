@@ -16,7 +16,7 @@ Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务
 | 模块 | 职责 |
 | --- | --- |
 | [事件类型](../core/event.h) | 定义 `eventType_t`、`event_t` 和构造函数 `event_make()`。事件包含类型和一个 `void *priv` 载荷指针。 |
-| [框架入口](../core/framework.h) / [主循环](../core/framework.c) | 提供初始化、队尾发布、队头发布，以及动态表的注册和删除接口。`Framework_Step()` 每次处理一个事件或检查一个 Idle 槽，`Framework_loop()` 循环调用 `Framework_Step()`。 |
+| [框架入口](../core/framework.h) / [主循环](../core/framework.c) | 提供初始化、队尾发布、队头发布、动态表的注册和删除接口，以及只在事件队列为空时休眠的 `Framework_sleep()`。`Framework_Step()` 每次处理一个事件或检查一个 Idle 槽，`Framework_loop()` 循环调用 `Framework_Step()`。 |
 | [队列管理](../core/queue.c) | 持有全局事件队列，对尾插、前插、出队加临界区保护并处理保留类型。管理动态 Idle 表的增删与轮询，静态模式下读取应用定义的 Idle 表。 |
 | [环形缓冲区](../include/queue_ringbuf.c) | 直接使用编译期容量 `MAX_EVENTS`。尾插推进 `tail`，出队推进 `head`，前插先将 `head` 回退一格再写入。三种操作均用 `MAX_EVENTS - 1` 作回绕掩码。队满时拒绝两种插入并保留原有顺序。 |
 | [订阅管理](../core/subscriber.c) | 动态模式下追加订阅，按组 ID 删除时原地压缩并保留注册顺序。静态模式下提供应用定义的订阅表和编译期槽数。 |
@@ -50,7 +50,7 @@ Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务
 | `MAX_IDLE_EVENTS` | 8 | 常驻 Idle 回调槽数 |
 
 - **队列容量取 1～128 之间的 2 的幂。** 队列在事件槽之外仅保留 `head`、`tail` 和 `count` 三个 `uint8_t` 字段。去掉 `size` 后，ATtiny13A 的队列节省 1 B，其他平台的实际节省量受对齐影响。订阅表和 Idle 表的容量各取 1～255。
-- **事件编号约定为 0～254，255 保留。** 发布和订阅使用已分配的业务类型，为新类型选择未占用且避开框架状态值的编号。
+- **业务事件编号取 11～254，255 保留。** 0～10 属于 `core/event.h` 中的 `eventType_t`，其中 `RINGBUF_EMPTY`（5）是队空标记。发布 `RINGBUF_EMPTY` 会返回 `EVENT_ERR`。业务类型应避开框架状态值。
 - **检查返回对象的 `event_type`。** 两种发布方式入队成功均返回 `EVT_OK`，队满返回 `RINGBUF_FULL`。`RINGBUF_EMPTY` 专供出队表示队空，传给 `Event_publish()` 或 `Event_pushfront()` 会返回 `EVENT_ERR`。动态订阅表或 Idle 表注册满时，分别返回 `SUBSCRIBER_POOL_FULL` 或 `IDLE_QUEUE_FULL`。调用方当场处理失败，队列故障的报告无需再次入队。
 
 ### 静态订阅表与 Idle 表
@@ -59,7 +59,7 @@ Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务
 每张启用的表由应用在一个 C 源文件中定义一次，使用表中所列的限定符和外部链接。多文件构建
 包含 `framework.h`，单头文件构建包含目标平台对应的头文件。
 
-静态表的限定符展开为 `PLATFORM_CONST`。AVR GCC 同时定义 `__AVR__` 和 `__FLASH__` 时，默认使用 `const __flash`，其他情况下默认使用 `const`。动态表的只读访问使用普通 `const`。应用中的表定义应与下方声明一致。
+静态表的限定符展开为 `PLATFORM_CONST`。AVR GCC 同时定义 `__AVR__` 和 `__FLASH` 时，默认使用 `const __flash`，其他情况下默认使用 `const`。动态表的只读访问使用普通 `const`。应用中的表定义应与下方声明一致。
 
 | 选项 | 应用定义 | 静态模式下不可用的接口 |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ Minimal Event Bus 在裸机 MCU 的主循环中处理异步事件。中断服务
 | `Framework_idle_add(fn)` | 将回调追加到 Idle 表，轮询按注册顺序进行。传入 `NULL` 返回 `NULL_PTR_ERR`。 |
 | `Framework_idle_del(fn)` | 按函数指针删除所有匹配的 Idle 槽，以 `uint8_t` 返回删除数量。没有匹配项时返回 `0`。 |
 
-两张动态表都使用紧凑数组。注册追加到表尾，删除时扫描并原地压缩一次，保留剩余条目的相对注册顺序。Idle 删除后，从旧游标指向的位置起，按原轮询顺序找到第一个仍在表中的回调继续。
+两张动态表都使用紧凑数组。注册追加到表尾，删除时扫描并原地压缩一次，保留剩余条目的相对注册顺序。Idle 删除后，从旧游标指向的位置起，按原轮询顺序找到第一个仍在表中的回调继续。回调在分发过程中请求删除时，匹配的槽先标记为失效，本次分发不再调用它们，等分发返回后再压缩表。
 
 注册成功时返回对象的 `priv` 指向当时的订阅槽。注销可能移动剩余订阅，调用注销后应丢弃此前保存的槽位指针。需要注销时保存应用选定的组 ID。
 
@@ -95,10 +95,10 @@ v0.2.0 移除了 `subscriber_t.last_payload`。此前通过订阅句柄轮询载
 
 ### 并发和低功耗
 
-- 每次启动调用一次 `Framework_init()`。动态订阅与 Idle Hook 的增删由同一个主循环执行，例如在两次 `Framework_Step()` 之间调用。ISR 可以抢占主循环，并通过 `Event_publish()` 或 `Event_pushfront()` 入队。订阅与 Idle 表的增删留在分发之外执行。分发器读取一次槽数，并只用 `i < count` 的索引访问订阅表。STM32F1 保存 `PRIMASK`，AVR 保存 `SREG`。各层临界区退出时恢复本层保存的状态。
+- 每次启动调用一次 `Framework_init()`。动态订阅与 Idle Hook 的增删在主循环中执行，例如在两次 `Framework_Step()` 之间或回调内调用。分发过程中新增的订阅从之后的事件开始生效，删除则在本次分发返回后生效。ISR 可以抢占主循环，并通过 `Event_publish()` 或 `Event_pushfront()` 入队。动态订阅表和 Idle 表的更新与事件队列使用同一套临界区。分发器读取一次槽数，并只用 `i < count` 的索引访问订阅表。STM32F1 保存 `PRIMASK`，AVR 保存 `SREG`。各层临界区退出时恢复本层保存的状态。
 - 订阅回调和 Idle Hook 返回后，主循环才能处理下一个事件。耗时工作会延后后续分发，ISR 发布者仍可能继续填充队列。
-- 应用可以在 Idle Hook 中休眠。若 ISR 在主循环判空后、Idle Hook 休眠前将事件入队，事件会留在队列中，可能推迟到下次唤醒才处理。STM32F1 Port 启用 `SYS_1MS_WAKEUP` 时，`Framework_init()` 会配置 SysTick，应用需要提供 `SysTick_Handler()`。应用接管 SysTick 时可在 `config.h` 关闭该选项。
-- AVR 的休眠和唤醒由应用负责，保持 `SYS_1MS_WAKEUP` 未定义。[ATtiny13A 示例](../test/benchmark/ATtiny13a-memory/main.c) 使用 Timer0 比较匹配 A 中断发布事件。
+- 需要在 Idle Hook 中休眠时调用 `Framework_sleep()`。它只在事件队列为空时进入 Port 的休眠，判空和休眠期间保持关中断。判空之后到来的中断会唤醒 CPU，并在恢复中断后进入处理函数，新事件不会留在队列里等待。STM32F1 Port 启用 `SYS_1MS_WAKEUP` 时，`Framework_init()` 会配置 SysTick，应用需要提供 `SysTick_Handler()`。应用接管 SysTick 时可在 `config.h` 关闭该选项。
+- AVR 的休眠模式和唤醒源由应用配置。AVR 上保持 `SYS_1MS_WAKEUP` 未定义，开启后会在编译时报错。`Port_Sleep()` 按 `set_sleep_mode()` 选定的模式执行一次休眠指令。[ATtiny13A 示例](../test/benchmark/ATtiny13a-memory/main.c) 使用 Timer0 比较匹配 A 中断发布事件。
 
 ## STM32F103ZE 响应延迟
 

@@ -18,6 +18,7 @@ void Queue_init(void);
 event_t Queue_push(event_t evt);
 event_t Queue_pushfront(event_t evt);
 event_t Queue_pop(void);
+uint8_t Queue_is_empty(void);
 
 #ifndef USE_CONST_IDLE_POOL
 event_t Queue_idle_add(IDLE_fn fn);

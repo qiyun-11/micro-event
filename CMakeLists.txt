@@ -19,6 +19,10 @@ static inline void Port_exit_critical(uint32_t saved)
     (void)saved;
 }
 
+static inline void Port_Sleep(void)
+{
+}
+
 #ifdef SYS_1MS_WAKEUP
 void Port_1ms_wakeup_config(void);
 #endif
@@ -70,10 +74,12 @@ foreach(test_case IN ITEMS
     multiple_subscribers
     subscriber_pool_full
     subscriber_logout
+    logout_during_dispatch
     republish
     idle_queue
     idle_delete
     framework_loop
+    framework_sleep
     test_pushfront
 )
     add_test(NAME ${test_case} COMMAND micro_events_test ${test_case})

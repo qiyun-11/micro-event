@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build host tests
+        run: |
+          cmake -S . -B build
+          cmake --build build
+      - name: Run host tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Check generated headers
+        run: |
+          python3 tools/generate_single_header.py -arm --check
+          python3 tools/generate_single_header.py -avr --check
