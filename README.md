@@ -142,7 +142,7 @@ The suite has 14 tests. `test_v0.3.0.exe` runs 13 regression cases, including `l
 
 Other source files can include `micro_event.h` directly. This target compiles the implementation above together with the application and its board support. Set up the device macro and startup code as usual. If you enable `SYS_1MS_WAKEUP` in `config.h`, provide an application `SysTick_Handler()`. Leave it disabled if the application configures SysTick itself.
 
-For a multi-file build, compile the `.c` files from `core/`, `include/`, and the target port. Add the project root and those directories to your include path, then include `framework.h`. With either build, call `Framework_init()` once. In dynamic mode, register subscribers before running `Framework_loop()` or calling `Framework_Step()` from your main loop. Ordinary maskable ISRs can publish through `Event_publish()` or `Event_pushfront()`. [Architecture](docs/architecture_en.md)
+For a multi-file build, compile the `.c` files from `core/`, `include/`, and the target port. Add the project root and those directories to your include path, then include `framework.h`. With either build, call `Framework_init()` once. In dynamic mode, register subscribers before running `Framework_loop()` or calling `Framework_Step()` from your main loop. Ordinary maskable ISRs can publish through `Event_publish()` or `Event_pushfront()`. [Architecture](docs/architecture_en.md) · [Porting guide](docs/porting_en.md)
 
 ## What is this?
 
